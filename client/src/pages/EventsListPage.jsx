@@ -9,11 +9,13 @@ const CATEGORIES = ['', 'Conférence', 'Concert', 'Formation', 'Séminaire', 'So
 export default function EventsListPage() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [filters, setFilters] = useState({ q: '', category: '', location: '', priceType: '' });
   const [activePoster, setActivePoster] = useState(null);
 
   async function loadEvents(activeFilters = filters) {
     setLoading(true);
+    setError('');
     try {
       const params = new URLSearchParams();
       if (activeFilters.q) params.set('q', activeFilters.q);
@@ -22,6 +24,8 @@ export default function EventsListPage() {
       if (activeFilters.priceType) params.set('priceType', activeFilters.priceType);
       const data = await apiRequest(`/api/events?${params.toString()}`);
       setEvents(data.events || []);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -133,6 +137,7 @@ export default function EventsListPage() {
         </div>
       </form>
 
+      {error && <div className="alert alert-error">{error}</div>}
       {loading ? (
         <p className="muted">Chargement des événements...</p>
       ) : events.length === 0 ? (

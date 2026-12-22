@@ -1,6 +1,6 @@
 import express from 'express';
 import { getDb, withTransaction } from '../db/database.js';
-import { generateId, hashPassword, signJwt, verifyPassword } from '../utils/crypto.js';
+import { generateId, generateShareToken, hashPassword, signJwt, verifyPassword } from '../utils/crypto.js';
 import { requireAuth, createRateLimiter } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { sendNotification } from '../services/notificationService.js';
@@ -188,7 +188,7 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
     [String(email).trim().toLowerCase()]
   );
   if (user) {
-    const resetToken = generateId('rst');
+    const resetToken = generateShareToken();
     const expires = new Date(Date.now() + 30 * 60_000).toISOString();
     await db.execute(
       'UPDATE users SET reset_token = $1, reset_expires_at = $2 WHERE id = $3',
@@ -201,9 +201,8 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
       subject: 'Réinitialisation de votre mot de passe',
       body: `Code de réinitialisation (valide 30 min) : ${resetToken}`,
     });
-    return res.json({ message: 'Si ce compte existe, un code de réinitialisation a été envoyé.', resetTokenHint: resetToken });
   }
-  res.json({ message: 'Si ce compte existe, un code de réinitialisation a été envoyé.' });
+  res.json({ message: 'Si ce compte existe, un code de réinitialisation a été envoyé par e-mail.' });
 });
 
 router.post('/reset-password', authLimiter, async (req, res) => {

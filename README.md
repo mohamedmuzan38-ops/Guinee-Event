@@ -4,7 +4,7 @@ Implémentation complète (v1) basée sur le [cahier des charges](docs/cahier-de
 
 ## Fonctionnalités incluses
 - **Découverte & inscriptions** : recherche et filtres multi-critères (catégorie, lieu, tarif), inscription avec ou sans compte (mode invité), tickets groupés nominatifs, formulaires configurables, codes promo, liste d’attente automatique.
-- **Réservation & paiement** : verrouillage temporaire de 10 minutes avec libération automatique, paiement simulé (Carte bancaire, Mobile Money, Sur place), reçus et annulations/remboursements.
+- **Réservation & paiement** : verrouillage temporaire de 10 minutes avec libération automatique, paiement en ligne Mobile Money (webhooks signés HMAC-SHA256 & vérification fournisseur) et paiement sur place encaissé par un agent autorisé (`/cashier`), reçus, remboursements et séparation **Mes billets** / **Mes commandes**.
 - **Tickets QR sécurisés** : jetons signés cryptographiquement (`HMAC-SHA256`), téléchargement en PDF (`pdfkit`), renvoi par notification, transfert de titulaire avec révocation de l’ancien QR code.
 - **Contrôle d’accès (Scanner)** : interface mobile-first utilisable d’une main, scan caméra (`html5-qrcode`) + saisie manuelle + recherche de participant, retours visuels et sonores, verrouillage atomique anti-double-scan, mode hors-ligne avec synchronisation et gestion des conflits.
 - **Espace organisateur** : création, duplication, publication/dépublication/annulation, sessions/programme, gestion d’équipe (co-organisateurs, scanners), suivi en temps réel, exports CSV (inscrits, présences, paiements), messages groupés.

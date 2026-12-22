@@ -178,12 +178,7 @@ export default function AuthPage() {
         method: 'POST',
         body: { email: forgotEmail },
       });
-      setMessage(
-        res.resetTokenHint
-          ? `${res.message} (Code démo : ${res.resetTokenHint})`
-          : res.message
-      );
-      if (res.resetTokenHint) setResetToken(res.resetTokenHint);
+      setMessage(res.message);
     } catch (err) {
       setError(err.message);
     }

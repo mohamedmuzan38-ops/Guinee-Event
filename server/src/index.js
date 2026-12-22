@@ -21,10 +21,35 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
-export async function createApp({ skipSeed = false } = {}) {
-  await initSchema();
-  if (!skipSeed) {
-    await seedIfEmpty();
+export async function createApp({ skipSeed = false, deferInitOnError = false } = {}) {
+  let dbReady = false;
+  let dbInitPromise = null;
+
+  async function ensureDatabaseReady() {
+    if (dbReady) return;
+    if (!dbInitPromise) {
+      dbInitPromise = (async () => {
+        await initSchema();
+        if (!skipSeed) {
+          await seedIfEmpty();
+        }
+        dbReady = true;
+      })().catch((err) => {
+        dbInitPromise = null;
+        throw err;
+      });
+    }
+    return dbInitPromise;
+  }
+
+  if (!deferInitOnError) {
+    await ensureDatabaseReady();
+  } else {
+    void ensureDatabaseReady().catch((err) => {
+      console.warn(
+        `[FestivaX] Démarrage sans connexion DB immédiate (${err.message}). Nouvel essai automatique dès la prochaine requête API.`
+      );
+    });
   }
 
   const app = express();
@@ -51,9 +76,18 @@ export async function createApp({ skipSeed = false } = {}) {
     res.json({
       status: 'ok',
       service: 'festivax-api',
-      database: 'postgresql',
+      database: dbReady ? 'postgresql' : 'postgresql_pending',
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.use('/api', async (_req, _res, next) => {
+    try {
+      await ensureDatabaseReady();
+      next();
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.use('/api/auth', authRoutes);
@@ -112,8 +146,8 @@ const isDirectRun =
   path.resolve(process.argv[1]) === __filename;
 
 if (isDirectRun) {
-  const app = await createApp();
+  const app = await createApp({ deferInitOnError: true });
   app.listen(config.port, config.host, () => {
-    console.log(`FestivaX API prête sur http://localhost:${config.port} (PostgreSQL Supabase)`);
+    console.log(`FestivaX API prête sur http://localhost:${config.port} (PostgreSQL)`);
   });
 }

@@ -16,11 +16,16 @@ const DB_NETWORK_ERROR_CODES = new Set([
 
 export function resolveHttpError(err) {
   const code = err?.code || err?.cause?.code;
-  const isDbNetworkIssue = DB_NETWORK_ERROR_CODES.has(code);
+  const rawMessage = String(err?.message || '');
+  const isDbNetworkIssue =
+    DB_NETWORK_ERROR_CODES.has(code) ||
+    /timeout expired|Connection terminated (due to connection timeout|unexpectedly)/i.test(rawMessage);
   const status = err?.status || (isDbNetworkIssue ? 503 : 500);
   const message = isDbNetworkIssue
     ? 'Connexion à la base de données impossible pour le moment. Vérifiez votre connexion Internet et réessayez.'
-    : err?.message || 'Erreur interne du serveur.';
+    : status === 500 && !err?.expose
+      ? 'Erreur interne du serveur.'
+      : err?.message || 'Erreur interne du serveur.';
   return { status, message };
 }
 

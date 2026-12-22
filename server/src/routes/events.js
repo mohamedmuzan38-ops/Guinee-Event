@@ -33,7 +33,6 @@ router.post('/upload-banner', requireAuth, requireRole('organizer', 'admin'), (r
     gif: 'gif',
     avif: 'avif',
     bmp: 'bmp',
-    'svg+xml': 'svg',
   };
   const ext = extMap[rawSubtype];
   if (!ext) {

@@ -4,6 +4,7 @@ import http from 'node:http';
 import { closeDb, getDb, setTestSchema } from '../src/db/database.js';
 import { createApp } from '../src/index.js';
 import { releaseExpiredReservations } from '../src/services/reservationService.js';
+import { toCsv } from '../src/utils/csv.js';
 
 let server;
 let baseUrl;
@@ -472,6 +473,15 @@ test('Upload d’affiche événement (PNG) et association à un événement', as
   });
   assert.equal(ev.status, 201);
   assert.equal(ev.data.event.banner_url, up.data.banner_url);
+
+  // Sécurité XSS : un upload SVG doit être bloqué (400)
+  const svgPayload = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
+  const svgReject = await api('/api/events/upload-banner', {
+    method: 'POST',
+    token: orgaToken,
+    body: { dataUrl: `data:image/svg+xml;base64,${svgPayload}` },
+  });
+  assert.equal(svgReject.status, 400);
 });
 
 test('Catégories Standard, VIP et VVIP avec avantages, disponibilité, QR unique et PDF', async () => {
@@ -1028,4 +1038,28 @@ test('Séparation Mes billets / Mes commandes, attribution automatique et sécur
     [ord.id]
   );
   assert.ok(auditAttr);
+});
+
+test('Durcissement sécurité : forgot-password sans fuite de jeton et échappement formules CSV', async () => {
+  const forgotExisting = await api('/api/auth/forgot-password', {
+    method: 'POST',
+    body: { email: 'participant@evt.local' },
+  });
+  assert.equal(forgotExisting.status, 200);
+  assert.equal(forgotExisting.data.resetTokenHint, undefined);
+
+  const forgotUnknown = await api('/api/auth/forgot-password', {
+    method: 'POST',
+    body: { email: 'inconnu@evt.local' },
+  });
+  assert.equal(forgotUnknown.status, 200);
+  assert.equal(forgotUnknown.data.message, forgotExisting.data.message);
+
+  const csvText = toCsv(
+    [{ key: 'val', label: 'Valeur' }],
+    [{ val: '=CMD|calc' }, { val: '+1+1' }, { val: '@SUM(A1)' }]
+  );
+  assert.ok(csvText.includes("'=CMD|calc"));
+  assert.ok(csvText.includes("'+1+1"));
+  assert.ok(csvText.includes("'@SUM(A1)"));
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Copy, Download, Send, Users, CheckCircle, Ban, RefreshCw, Image as ImageIcon, Trash2, Ticket, Calendar, MapPin, ExternalLink } from 'lucide-react';
+import { Plus, Copy, Download, Send, Users, CheckCircle, Ban, RefreshCw, Image as ImageIcon, Trash2, Ticket, Calendar, MapPin, ExternalLink, Store } from 'lucide-react';
 import { apiRequest, formatDate, formatMoney, getToken } from '../api/client.js';
 import StatusBadge from '../components/StatusBadge.jsx';
 import PosterModal, { ClickablePoster } from '../components/PosterModal.jsx';
@@ -250,68 +250,107 @@ export default function OrganizerDashboardPage() {
   }
 
   async function handleDownloadCsv(type) {
-    const res = await fetch(`/api/dashboard/events/${selectedId}/export?type=${type}`, {
-      headers: { Authorization: `Bearer ${getToken()}` },
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `export-${type}-${selectedId}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setErr('');
+    try {
+      const res = await fetch(`/api/dashboard/events/${selectedId}/export?type=${type}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Export impossible (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `export-${type}-${selectedId}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErr(e.message);
+    }
   }
 
   async function handleAddPromo(e) {
     e.preventDefault();
-    await apiRequest(`/api/events/${selectedId}/promos`, { method: 'POST', body: promoForm });
-    setPromoForm({ code: '', discount_type: 'percent', discount_value: 15, max_uses: 50 });
-    await loadDashboard(selectedId);
-    setMsg('Code promo ajouté.');
+    setErr('');
+    try {
+      await apiRequest(`/api/events/${selectedId}/promos`, { method: 'POST', body: promoForm });
+      setPromoForm({ code: '', discount_type: 'percent', discount_value: 15, max_uses: 50 });
+      await loadDashboard(selectedId);
+      setMsg('Code promo ajouté.');
+    } catch (e) {
+      setErr(e.message);
+    }
   }
 
   async function handleAddSession(e) {
     e.preventDefault();
-    await apiRequest(`/api/events/${selectedId}/sessions`, {
-      method: 'POST',
-      body: {
-        ...sessionForm,
-        start_at: sessionForm.start_at ? new Date(sessionForm.start_at).toISOString() : currentEvent.start_at,
-        end_at: sessionForm.end_at ? new Date(sessionForm.end_at).toISOString() : currentEvent.end_at,
-      },
-    });
-    setSessionForm({ title: '', speaker: '', room: '', start_at: '', end_at: '' });
-    await loadMyEvents(selectedId);
-    setMsg('Session ajoutée au programme.');
+    setErr('');
+    try {
+      await apiRequest(`/api/events/${selectedId}/sessions`, {
+        method: 'POST',
+        body: {
+          ...sessionForm,
+          start_at: sessionForm.start_at ? new Date(sessionForm.start_at).toISOString() : currentEvent.start_at,
+          end_at: sessionForm.end_at ? new Date(sessionForm.end_at).toISOString() : currentEvent.end_at,
+        },
+      });
+      setSessionForm({ title: '', speaker: '', room: '', start_at: '', end_at: '' });
+      await loadMyEvents(selectedId);
+      setMsg('Session ajoutée au programme.');
+    } catch (e) {
+      setErr(e.message);
+    }
   }
 
   async function handleAddTeam(e) {
     e.preventDefault();
-    await apiRequest(`/api/events/${selectedId}/team`, { method: 'POST', body: teamForm });
-    setTeamForm({ email: '', name: '', role: 'scanner' });
-    await loadDashboard(selectedId);
-    setMsg('Membre ajouté à l’équipe.');
+    setErr('');
+    try {
+      await apiRequest(`/api/events/${selectedId}/team`, { method: 'POST', body: teamForm });
+      setTeamForm({ email: '', name: '', role: 'scanner' });
+      await loadDashboard(selectedId);
+      setMsg('Membre ajouté à l’équipe.');
+    } catch (e) {
+      setErr(e.message);
+    }
   }
 
   async function handleBroadcast(e) {
     e.preventDefault();
-    const res = await apiRequest(`/api/dashboard/events/${selectedId}/broadcast`, {
-      method: 'POST',
-      body: broadcastForm,
-    });
-    setBroadcastForm({ subject: '', body: '' });
-    setMsg(`Message groupé envoyé à ${res.sentCount} participant(s).`);
+    setErr('');
+    try {
+      const res = await apiRequest(`/api/dashboard/events/${selectedId}/broadcast`, {
+        method: 'POST',
+        body: broadcastForm,
+      });
+      setBroadcastForm({ subject: '', body: '' });
+      setMsg(`Message groupé envoyé à ${res.sentCount} participant(s).`);
+    } catch (e) {
+      setErr(e.message);
+    }
   }
 
   async function handleApproveOrder(orderId) {
-    await apiRequest(`/api/orders/${orderId}/approve`, { method: 'POST' });
-    await loadDashboard(selectedId);
-    setMsg('Inscription validée.');
+    setErr('');
+    try {
+      await apiRequest(`/api/orders/${orderId}/approve`, { method: 'POST' });
+      await loadDashboard(selectedId);
+      setMsg('Inscription validée.');
+    } catch (e) {
+      setErr(e.message);
+    }
   }
 
   async function handleInvalidateTicket(ticketId) {
-    await apiRequest(`/api/tickets/${ticketId}/invalidate`, { method: 'POST', body: { reason: 'Invalidation organisateur' } });
-    await loadDashboard(selectedId);
+    setErr('');
+    try {
+      await apiRequest(`/api/tickets/${ticketId}/invalidate`, { method: 'POST', body: { reason: 'Invalidation organisateur' } });
+      await loadDashboard(selectedId);
+    } catch (e) {
+      setErr(e.message);
+    }
   }
 
   return (
@@ -569,7 +608,7 @@ export default function OrganizerDashboardPage() {
               <div>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"
                   className="input"
                   disabled={uploadingBanner}
                   onChange={(e) => {
@@ -709,7 +748,7 @@ export default function OrganizerDashboardPage() {
                   <ImageIcon size={14} /> {uploadingBanner ? 'Envoi...' : 'Changer l’affiche'}
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"
                     style={{ display: 'none' }}
                     disabled={uploadingBanner}
                     onChange={(e) => {
@@ -1089,6 +1128,11 @@ export default function OrganizerDashboardPage() {
                                 <button type="button" className="btn btn-success btn-sm" onClick={() => handleApproveOrder(o.id)}>
                                   <CheckCircle size={14} /> Approuver
                                 </button>
+                              )}
+                              {o.status === 'pending_payment' && (
+                                <Link to="/cashier" className="btn btn-coral btn-sm">
+                                  <Store size={14} /> Encaisser
+                                </Link>
                               )}
                             </td>
                           </tr>

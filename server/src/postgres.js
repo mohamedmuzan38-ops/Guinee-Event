@@ -18,16 +18,28 @@ if (!config.databaseUrl) {
   console.warn('[FestivaX] Attention : DATABASE_URL est vide. Configurez-la dans server/.env ou dans Vercel Environment Variables.');
 }
 
+function resolveSslConfig(databaseUrl) {
+  if (!databaseUrl) return undefined;
+  try {
+    const parsed = new URL(databaseUrl);
+    if (['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) {
+      return undefined;
+    }
+    if (parsed.searchParams.get('sslmode') === 'disable') {
+      return undefined;
+    }
+  } catch {
+    // URL non standard : conserver SSL par défaut
+  }
+  return { rejectUnauthorized: false };
+}
+
 export const postgresPool = new Pool({
   connectionString: config.databaseUrl || undefined,
-  ssl: config.databaseUrl
-    ? {
-        rejectUnauthorized: false,
-      }
-    : undefined,
+  ssl: resolveSslConfig(config.databaseUrl),
   max: isServerless ? 3 : 10,
   idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 15_000,
+  connectionTimeoutMillis: 25_000,
 });
 
 export async function testPostgresConnection() {

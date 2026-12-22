@@ -77,7 +77,13 @@ router.get('/events/:eventId', requireAuth, async (req, res) => {
     `
       SELECT o.*, p.receipt_number, p.status AS payment_status
       FROM orders o
-      LEFT JOIN payments p ON p.order_id = o.id
+      LEFT JOIN LATERAL (
+        SELECT p1.receipt_number, p1.status, p1.created_at
+        FROM payments p1
+        WHERE p1.order_id = o.id
+        ORDER BY (CASE WHEN p1.status = 'paid' THEN 0 ELSE 1 END), p1.created_at DESC
+        LIMIT 1
+      ) p ON TRUE
       WHERE o.event_id = $1
       ORDER BY o.created_at DESC
       LIMIT 100
@@ -142,7 +148,13 @@ router.get('/events/:eventId/export', requireAuth, async (req, res) => {
       `
         SELECT o.order_number, o.buyer_name, o.buyer_email, o.total_cents, o.currency, o.status, o.payment_method, p.receipt_number, o.created_at
         FROM orders o
-        LEFT JOIN payments p ON p.order_id = o.id
+        LEFT JOIN LATERAL (
+          SELECT p1.receipt_number, p1.status, p1.created_at
+          FROM payments p1
+          WHERE p1.order_id = o.id
+          ORDER BY (CASE WHEN p1.status = 'paid' THEN 0 ELSE 1 END), p1.created_at DESC
+          LIMIT 1
+        ) p ON TRUE
         WHERE o.event_id = $1
         ORDER BY o.created_at DESC
       `,
