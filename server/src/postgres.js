@@ -40,6 +40,11 @@ export const postgresPool = new Pool({
   max: isServerless ? 3 : 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 25_000,
+  keepAlive: true,
+});
+
+postgresPool.on('error', (err) => {
+  console.warn('[FestivaX Pool Error]', err?.code || err?.message);
 });
 
 export async function testPostgresConnection() {

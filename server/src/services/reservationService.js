@@ -1,77 +1,147 @@
-import { withTransaction } from '../db/database.js';
-import { notifyWaitlistIfAvailable } from './notificationService.js';
+import { getActiveSchema, withTransaction } from '../db/database.js';
+import { config } from '../config.js';
+import { releaseOrderInventory } from '../utils/orderLifecycle.js';
+import { sendNotification } from './notificationService.js';
+import { logAudit } from './auditService.js';
+
+const lockTailBySchema = new Map();
 
 /**
- * Libère les réservations temporaires expirées (> 10 minutes) et décrémente quantity_reserved.
+ * Calcule l'échéance d'une réservation en attente de paiement sur place,
+ * bornée par la fin de l'événement afin qu'aucune réservation ne bloque des places après coup.
  */
-export async function releaseExpiredReservations(db, eventId = null) {
+export function computePendingPaymentExpiration(eventEndAt = null, nowMs = Date.now()) {
+  const hours = Number(config.pendingPaymentExpirationHours) > 0
+    ? Number(config.pendingPaymentExpirationHours)
+    : 24;
+  const naturalDeadlineMs = nowMs + hours * 3600_000;
+  if (!eventEndAt) {
+    return new Date(naturalDeadlineMs).toISOString();
+  }
+  const eventEndMs = new Date(eventEndAt).getTime();
+  if (!Number.isFinite(eventEndMs)) {
+    return new Date(naturalDeadlineMs).toISOString();
+  }
+  return new Date(Math.min(naturalDeadlineMs, eventEndMs)).toISOString();
+}
+
+async function runExpirationSweep(db, eventId = null) {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const pendingHours = Number(config.pendingPaymentExpirationHours) > 0
+    ? Number(config.pendingPaymentExpirationHours)
+    : 24;
+  const pendingCutoffIso = new Date(nowMs - pendingHours * 3600_000).toISOString();
+
   return withTransaction(db, async (tx) => {
-    const nowIso = new Date().toISOString();
-    let sql = `
-      SELECT id, event_id, promo_code_id FROM orders
-      WHERE status = 'reserved' AND reserved_until IS NOT NULL AND reserved_until < $1
-    `;
-    const params = [nowIso];
+    const params = [nowIso, pendingCutoffIso];
+    let eventClause = '';
     if (eventId) {
-      sql += ' AND event_id = $2';
       params.push(eventId);
+      eventClause = ` AND o.event_id = $${params.length}`;
     }
 
-    const expiredOrders = await tx.queryAll(sql, params);
+    const expiredOrders = await tx.queryAll(
+      `
+        SELECT o.*, e.title AS event_title, e.end_at AS event_end_at
+        FROM orders o
+        JOIN events e ON e.id = o.event_id
+        WHERE (
+          (
+            o.status = 'reserved'
+            AND (
+              (o.reserved_until IS NOT NULL AND o.reserved_until < $1)
+              OR (e.end_at IS NOT NULL AND e.end_at < $1)
+            )
+          )
+          OR (
+            o.status = 'pending_payment'
+            AND (
+              (o.reserved_until IS NOT NULL AND o.reserved_until < $1)
+              OR COALESCE(o.updated_at, o.created_at) < $2
+              OR (e.end_at IS NOT NULL AND e.end_at < $1)
+            )
+          )
+        )
+        ${eventClause}
+        FOR UPDATE OF o SKIP LOCKED
+      `,
+      params
+    );
+
     if (expiredOrders.length === 0) return 0;
 
-    const impactedEvents = new Set();
+    let processedCount = 0;
 
     for (const order of expiredOrders) {
-      const ticketCounts = await tx.queryAll(
-        `
-          SELECT ticket_type_id, COUNT(*)::int AS cnt
-          FROM tickets
-          WHERE order_id = $1 AND status = 'reserved'
-          GROUP BY ticket_type_id
-        `,
-        [order.id]
-      );
-
-      for (const tc of ticketCounts) {
-        await tx.execute(
-          `
-            UPDATE ticket_types
-            SET quantity_reserved = GREATEST(0, quantity_reserved - $1)
-            WHERE id = $2
-          `,
-          [tc.cnt, tc.ticket_type_id]
-        );
+      if (!['reserved', 'pending_payment'].includes(order.status)) {
+        continue;
       }
 
-      if (order.promo_code_id) {
-        await tx.execute(
-          `
-            UPDATE promo_codes
-            SET used_count = GREATEST(0, used_count - 1)
-            WHERE id = $1
-          `,
-          [order.promo_code_id]
-        );
+      const previousStatus = order.status;
+      await releaseOrderInventory(tx, order, {
+        nextOrderStatus: 'expired',
+        nextTicketStatus: 'cancelled',
+      });
+
+      await tx.execute('UPDATE tickets SET share_token = NULL WHERE order_id = $1', [order.id]);
+      await tx.execute(
+        "UPDATE payments SET status = 'expired', updated_at = NOW() WHERE order_id = $1 AND status IN ('pending', 'processing')",
+        [order.id]
+      );
+
+      if (previousStatus === 'pending_payment') {
+        await sendNotification(tx, {
+          eventId: order.event_id,
+          userId: order.user_id,
+          recipientEmail: order.buyer_email,
+          type: 'order_expired',
+          subject: `Réservation expirée (${order.order_number}) - ${order.event_title}`,
+          body: `Le délai de paiement sur place pour votre réservation ${order.order_number} a expiré. Les places ont été remises en vente.`,
+        });
       }
 
-      await tx.execute(
-        "UPDATE tickets SET status = 'cancelled' WHERE order_id = $1 AND status = 'reserved'",
-        [order.id]
-      );
+      await logAudit(tx, {
+        actorEmail: 'system:expiration',
+        action: 'ORDER_EXPIRED',
+        targetType: 'order',
+        targetId: order.id,
+        details: {
+          orderNumber: order.order_number,
+          previousStatus,
+          expiredAt: nowIso,
+        },
+      });
 
-      await tx.execute(
-        "UPDATE orders SET status = 'expired', updated_at = NOW() WHERE id = $1",
-        [order.id]
-      );
-
-      impactedEvents.add(order.event_id);
+      processedCount += 1;
     }
 
-    for (const evId of impactedEvents) {
-      await notifyWaitlistIfAvailable(tx, evId);
-    }
-
-    return expiredOrders.length;
+    return processedCount;
   });
+}
+
+/**
+ * Libère les réservations temporaires et les commandes sur place expirées,
+ * en empêchant les exécutions simultanées sur le même schéma.
+ */
+export async function releaseExpiredReservations(db, eventId = null) {
+  const schemaKey = getActiveSchema();
+  const prev = lockTailBySchema.get(schemaKey) || Promise.resolve();
+  let released = 0;
+
+  const next = prev
+    .catch(() => {})
+    .then(async () => {
+      released = await runExpirationSweep(db, eventId);
+    });
+
+  lockTailBySchema.set(schemaKey, next);
+  try {
+    await next;
+    return released;
+  } finally {
+    if (lockTailBySchema.get(schemaKey) === next) {
+      lockTailBySchema.delete(schemaKey);
+    }
+  }
 }

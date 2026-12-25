@@ -19,6 +19,10 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET || 'evt-dev-jwt-secret-change-in-prod-9f8e7d6c',
   qrHmacSecret: process.env.QR_HMAC_SECRET || 'evt-dev-qr-hmac-secret-change-in-prod-1a2b3c4d',
   reservationTtlMinutes: Number(process.env.RESERVATION_TTL_MINUTES || 10),
+  pendingPaymentExpirationHours:
+    Number(process.env.PENDING_PAYMENT_EXPIRATION_HOURS) > 0
+      ? Number(process.env.PENDING_PAYMENT_EXPIRATION_HOURS)
+      : 24,
   clientOrigin: process.env.CLIENT_ORIGIN || '*',
   publicAppUrl:
     process.env.PUBLIC_APP_URL ||

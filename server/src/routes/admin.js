@@ -5,6 +5,8 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { sendNotification } from '../services/notificationService.js';
 import { parseOnsiteMethods } from '../services/paymentProviderService.js';
+import { releaseOrderInventory } from '../utils/orderLifecycle.js';
+import { resolveHttpError } from '../middleware/errorHandler.js';
 
 const router = express.Router();
 
@@ -457,36 +459,79 @@ router.patch('/disputes/:id', requireAuth, requireRole('admin'), async (req, res
     return res.status(400).json({ error: 'Statut de résolution invalide.' });
   }
   const db = getDb();
-  const dispute = await db.queryOne('SELECT * FROM disputes WHERE id = $1', [req.params.id]);
-  if (!dispute) return res.status(404).json({ error: 'Litige introuvable.' });
 
-  await withTransaction(db, async (tx) => {
-    await tx.execute(
-      `
-        UPDATE disputes SET status = $1, resolution_note = $2, resolved_at = NOW() WHERE id = $3
-      `,
-      [status, resolutionNote, dispute.id]
-    );
+  try {
+    await withTransaction(db, async (tx) => {
+      const dispute = await tx.queryOne('SELECT * FROM disputes WHERE id = $1 FOR UPDATE', [req.params.id]);
+      if (!dispute) {
+        throw Object.assign(new Error('Litige introuvable.'), { status: 404 });
+      }
+      if (dispute.status !== 'open') {
+        throw Object.assign(
+          new Error(`Ce litige a déjà été traité (statut : ${dispute.status}).`),
+          { status: 409 }
+        );
+      }
 
-    if (status === 'approved') {
-      await tx.execute("UPDATE orders SET status = 'refunded', updated_at = NOW() WHERE id = $1", [dispute.order_id]);
-      await tx.execute("UPDATE tickets SET status = 'refunded' WHERE order_id = $1", [dispute.order_id]);
-      await tx.execute("UPDATE payments SET status = 'refunded', updated_at = NOW() WHERE order_id = $1", [dispute.order_id]);
-    }
+      await tx.execute(
+        'UPDATE disputes SET status = $1, resolution_note = $2, resolved_at = NOW() WHERE id = $3',
+        [status, resolutionNote, dispute.id]
+      );
 
-    await logAudit(tx, {
-      actorId: req.user.id,
-      actorEmail: req.user.email,
-      action: 'ADMIN_DISPUTE_RESOLVED',
-      targetType: 'dispute',
-      targetId: dispute.id,
-      details: { status, resolutionNote },
-      ipAddress: req.ip,
+      if (status === 'approved') {
+        const order = await tx.queryOne('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [dispute.order_id]);
+        if (!order) {
+          throw Object.assign(new Error('Commande associée introuvable.'), { status: 404 });
+        }
+        if (['refunded', 'cancelled', 'expired'].includes(order.status)) {
+          throw Object.assign(
+            new Error(`Cette commande a déjà été remboursée ou annulée (statut : ${order.status}).`),
+            { status: 409 }
+          );
+        }
+
+        await releaseOrderInventory(tx, order, {
+          nextOrderStatus: 'refunded',
+          nextTicketStatus: 'refunded',
+        });
+
+        await tx.execute('UPDATE tickets SET share_token = NULL WHERE order_id = $1', [order.id]);
+        await tx.execute(
+          "UPDATE payments SET status = 'refunded', updated_at = NOW() WHERE order_id = $1 AND status = 'paid'",
+          [order.id]
+        );
+        await tx.execute(
+          "UPDATE payments SET status = 'cancelled', updated_at = NOW() WHERE order_id = $1 AND status IN ('pending', 'processing')",
+          [order.id]
+        );
+
+        await sendNotification(tx, {
+          eventId: order.event_id,
+          userId: order.user_id,
+          recipientEmail: order.buyer_email,
+          type: 'order_refunded',
+          subject: `Remboursement approuvé - Commande ${order.order_number}`,
+          body: `Votre demande de remboursement pour la commande ${order.order_number} a été approuvée.`,
+        });
+      }
+
+      await logAudit(tx, {
+        actorId: req.user.id,
+        actorEmail: req.user.email,
+        action: 'ADMIN_DISPUTE_RESOLVED',
+        targetType: 'dispute',
+        targetId: dispute.id,
+        details: { status, orderId: dispute.order_id, resolutionNote },
+        ipAddress: req.ip,
+      });
     });
-  });
 
-  const updated = await db.queryOne('SELECT * FROM disputes WHERE id = $1', [dispute.id]);
-  res.json({ dispute: updated });
+    const updated = await db.queryOne('SELECT * FROM disputes WHERE id = $1', [req.params.id]);
+    res.json({ dispute: updated });
+  } catch (err) {
+    const { status: errStatus, message } = resolveHttpError(err);
+    res.status(errStatus).json({ error: message });
+  }
 });
 
 export default router;

@@ -62,7 +62,7 @@ async function performAtomicScan(
       };
     }
 
-    if (['cancelled', 'invalidated', 'refunded'].includes(ticket.status)) {
+    if (['cancelled', 'invalidated', 'refunded', 'expired'].includes(ticket.status)) {
       await tx.execute(
         `
           INSERT INTO scans (id, ticket_id, event_id, agent_id, entry_point, result, offline_sync, client_scan_id, scanned_at)
@@ -243,7 +243,7 @@ router.get('/events/:eventId/offline-bundle', requireAuth, async (req, res) => {
         t.status, t.scanned_at, t.entry_point, tt.name AS ticket_type_name
       FROM tickets t
       JOIN ticket_types tt ON tt.id = t.ticket_type_id
-      WHERE t.event_id = $1 AND t.status IN ('valid', 'used', 'cancelled', 'invalidated', 'refunded')
+      WHERE t.event_id = $1 AND t.status IN ('valid', 'used', 'cancelled', 'invalidated', 'refunded', 'expired')
     `,
     [req.params.eventId]
   );

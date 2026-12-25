@@ -455,6 +455,7 @@ router.post('/:id/cancel', optionalAuth, async (req, res) => {
 
 router.get('/mine', requireAuth, async (req, res) => {
   const db = getDb();
+  await releaseExpiredReservations(db);
   const orders = await db.queryAll(
     `
       SELECT o.*, e.title AS event_title, e.start_at AS event_start_at, e.end_at AS event_end_at,
@@ -545,6 +546,7 @@ router.get('/mine', requireAuth, async (req, res) => {
 
 router.get('/:id', optionalAuth, async (req, res) => {
   const db = getDb();
+  await releaseExpiredReservations(db);
   const order = await db.queryOne(
     `
       SELECT o.*, e.title AS event_title, e.start_at AS event_start_at, e.location_name, e.address,

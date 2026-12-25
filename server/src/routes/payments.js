@@ -9,6 +9,10 @@ import {
   releaseOrderInventory,
 } from '../utils/orderLifecycle.js';
 import {
+  computePendingPaymentExpiration,
+  releaseExpiredReservations,
+} from '../services/reservationService.js';
+import {
   getConfiguredPaymentOptions,
   initiateProviderPayment,
   verifyProviderTransaction,
@@ -202,6 +206,7 @@ router.post('/onsite/select', optionalAuth, async (req, res) => {
   if (!orderId) return res.status(400).json({ error: 'orderId requis.' });
 
   const db = getDb();
+  await releaseExpiredReservations(db);
   try {
     const result = await withTransaction(db, async (tx) => {
       const order = await tx.queryOne('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
@@ -220,6 +225,12 @@ router.post('/onsite/select', optionalAuth, async (req, res) => {
         throw Object.assign(new Error('La réservation temporaire a expiré.'), { status: 410 });
       }
 
+      const event = await tx.queryOne('SELECT id, title, end_at FROM events WHERE id = $1', [order.event_id]);
+      if (event?.end_at && new Date(event.end_at) <= new Date()) {
+        throw Object.assign(new Error('Cet événement est déjà terminé.'), { status: 400 });
+      }
+      const pendingUntil = computePendingPaymentExpiration(event?.end_at);
+
       await tx.execute(
         `
           UPDATE orders
@@ -227,11 +238,11 @@ router.post('/onsite/select', optionalAuth, async (req, res) => {
               payment_method = 'onsite',
               payment_channel = 'onsite',
               payment_operator = 'onsite_pending',
-              reserved_until = NULL,
+              reserved_until = $1,
               updated_at = NOW()
-          WHERE id = $1
+          WHERE id = $2
         `,
-        [order.id]
+        [pendingUntil, order.id]
       );
 
       await tx.execute(
@@ -254,7 +265,6 @@ router.post('/onsite/select', optionalAuth, async (req, res) => {
         );
       }
 
-      const event = await tx.queryOne('SELECT id, title FROM events WHERE id = $1', [order.event_id]);
       await sendNotification(tx, {
         eventId: order.event_id,
         userId: order.user_id,
@@ -303,6 +313,7 @@ router.post('/mobile-money/initiate', optionalAuth, async (req, res) => {
   }
 
   const db = getDb();
+  await releaseExpiredReservations(db);
   try {
     const paymentOptions = await getConfiguredPaymentOptions(db);
     const chosenOp = paymentOptions.onlineProviders.find((p) => p.id === operator);
@@ -600,6 +611,7 @@ router.get('/onsite/pending', requireAuth, requireRole('scanner', 'organizer', '
   const db = getDb();
   const q = String(req.query.q || '').trim().toLowerCase();
   const eventId = String(req.query.eventId || '').trim();
+  await releaseExpiredReservations(db, eventId || null);
 
   let accessClause = '';
   const params = [];
@@ -720,6 +732,7 @@ router.get('/onsite/history', requireAuth, requireRole('scanner', 'organizer', '
 router.post('/onsite/:orderId/confirm', requireAuth, requireRole('scanner', 'organizer', 'admin'), async (req, res) => {
   const { onsiteMethod, transactionReference = '', note = '' } = req.body || {};
   const db = getDb();
+  await releaseExpiredReservations(db);
 
   try {
     const paymentOptions = await getConfiguredPaymentOptions(db);

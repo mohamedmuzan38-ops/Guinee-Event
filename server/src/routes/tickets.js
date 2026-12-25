@@ -1,10 +1,11 @@
 import express from 'express';
 import { getDb, withTransaction } from '../db/database.js';
-import { generateQrToken } from '../utils/crypto.js';
+import { generateId, generateQrToken, generateShareToken } from '../utils/crypto.js';
 import { generateTicketPdfBuffer } from '../utils/pdf.js';
 import { getEventAccess, optionalAuth, requireAuth } from '../middleware/auth.js';
+import { resolveHttpError } from '../middleware/errorHandler.js';
 import { sendNotification } from '../services/notificationService.js';
-import { dispatchTicketDelivery, resolvePublicOrigin } from '../services/deliveryService.js';
+import { dispatchTicketDelivery, resolvePublicOrigin, sendRealEmail } from '../services/deliveryService.js';
 import { logAudit } from '../services/auditService.js';
 import { validateGuineaPhone } from '../utils/phone.js';
 import {
@@ -172,6 +173,12 @@ router.get('/:id/pdf', optionalAuth, async (req, res) => {
   const ticket = await loadTicketDetails(db, req.params.id);
   if (!ticket) return res.status(404).json({ error: 'Ticket introuvable.' });
 
+  if (!['valid', 'used'].includes(ticket.status)) {
+    return res.status(403).json({
+      error: 'Ce billet n’est pas actif (invalidé, annulé ou remboursé) et ne peut plus être envoyé.',
+    });
+  }
+
   if (req.user) {
     const isBeneficiary = isTicketBeneficiary(ticket, req.user);
     const isUnattributedBuyer =
@@ -203,6 +210,12 @@ router.post('/:id/resend', optionalAuth, async (req, res) => {
   const db = getDb();
   const ticket = await loadTicketDetails(db, req.params.id);
   if (!ticket) return res.status(404).json({ error: 'Ticket introuvable.' });
+
+  if (!['valid', 'used'].includes(ticket.status)) {
+    return res.status(403).json({
+      error: 'Ce billet n’est pas actif (invalidé, annulé ou remboursé) et ne peut plus être envoyé.',
+    });
+  }
 
   if (req.user) {
     const isBeneficiary = isTicketBeneficiary(ticket, req.user);
@@ -272,118 +285,212 @@ router.post('/:id/transfer', requireAuth, async (req, res) => {
   if (!phoneCheck.valid) {
     return res.status(400).json({ error: phoneCheck.error });
   }
+
   const db = getDb();
-  const ticket = await loadTicketDetails(db, req.params.id);
-  if (!ticket) return res.status(404).json({ error: 'Ticket introuvable.' });
-
-  const access = await getEventAccess(db, ticket.event_id, req.user);
-  const isBeneficiary = isTicketBeneficiary(ticket, req.user);
-  const isUnattributedBuyer =
-    !ticket.attendee_user_id &&
-    !ticket.attendee_is_registered &&
-    (req.user.id === ticket.user_id ||
-      req.user.email.toLowerCase() === String(ticket.buyer_email || '').toLowerCase());
-
-  if (!isBeneficiary && !isUnattributedBuyer && !access.isCoOrganizer) {
-    return res.status(403).json({
-      error: 'Ce billet est déjà attribué à son bénéficiaire. Vous n’êtes pas autorisé à le modifier.',
-    });
-  }
-  if (ticket.status !== 'valid') {
-    return res.status(400).json({ error: 'Seul un billet valide peut être transféré.' });
-  }
-
   const newEmail = String(attendeeEmail).trim().toLowerCase();
-  const newQrToken = generateQrToken(ticket.id, ticket.event_id);
 
-  await withTransaction(db, async (tx) => {
-    const newBeneficiary = await findRegisteredUserForAttendee(tx, {
-      email: newEmail,
-      phone: phoneCheck.normalized,
+  try {
+    await withTransaction(db, async (tx) => {
+      const locked = await tx.queryOne(
+        `
+          SELECT t.*, e.title AS event_title, o.user_id, o.buyer_email,
+            ${ATTENDEE_IS_REGISTERED_SQL}
+          FROM tickets t
+          JOIN events e ON e.id = t.event_id
+          JOIN orders o ON o.id = t.order_id
+          WHERE t.id = $1
+          FOR UPDATE OF t
+        `,
+        [req.params.id]
+      );
+      if (!locked) {
+        throw Object.assign(new Error('Ticket introuvable.'), { status: 404 });
+      }
+
+      const access = await getEventAccess(tx, locked.event_id, req.user);
+      const isBeneficiary = isTicketBeneficiary(locked, req.user);
+      const isUnattributedBuyer =
+        !locked.attendee_user_id &&
+        !locked.attendee_is_registered &&
+        (req.user.id === locked.user_id ||
+          req.user.email.toLowerCase() === String(locked.buyer_email || '').toLowerCase());
+
+      if (!isBeneficiary && !isUnattributedBuyer && !access.isCoOrganizer) {
+        throw Object.assign(
+          new Error('Ce billet est déjà attribué à son bénéficiaire. Vous n’êtes pas autorisé à le modifier.'),
+          { status: 403 }
+        );
+      }
+      if (locked.status !== 'valid') {
+        throw Object.assign(new Error('Seul un billet valide peut être transféré.'), { status: 400 });
+      }
+
+      const newQrToken = generateQrToken(locked.id, locked.event_id);
+      const newShareToken = generateShareToken();
+      const newBeneficiary = await findRegisteredUserForAttendee(tx, {
+        email: newEmail,
+        phone: phoneCheck.normalized,
+      });
+      const newBeneficiaryUserId = newBeneficiary?.id || null;
+
+      await tx.execute(
+        `
+          UPDATE tickets
+          SET attendee_name = $1,
+              attendee_email = $2,
+              attendee_phone = $3,
+              qr_token = $4,
+              share_token = $5,
+              attendee_user_id = $6,
+              attributed_at = NOW()
+          WHERE id = $7
+        `,
+        [
+          String(attendeeName).trim(),
+          newEmail,
+          phoneCheck.normalized,
+          newQrToken,
+          newShareToken,
+          newBeneficiaryUserId,
+          locked.id,
+        ]
+      );
+
+      await sendNotification(tx, {
+        eventId: locked.event_id,
+        userId: newBeneficiaryUserId,
+        recipientEmail: newEmail,
+        type: 'ticket_transferred',
+        subject: `Un billet vous a été transféré - ${locked.event_title}`,
+        body: `${locked.attendee_name} vous a transféré le billet ${locked.ticket_number} pour ${locked.event_title}. Un nouveau QR code et un nouveau lien sécurisé ont été générés.`,
+      });
+
+      await logAudit(tx, {
+        actorId: req.user.id,
+        actorEmail: req.user.email,
+        action: 'TICKET_TRANSFERRED',
+        targetType: 'ticket',
+        targetId: locked.id,
+        details: {
+          ticketNumber: locked.ticket_number,
+          fromName: locked.attendee_name,
+          from: locked.attendee_email,
+          fromUserId: locked.attendee_user_id || null,
+          toName: String(attendeeName).trim(),
+          to: newEmail,
+          toUserId: newBeneficiaryUserId,
+          qrTokenRotated: true,
+          shareTokenRotated: true,
+          previousShareTokenRevoked: Boolean(locked.share_token),
+        },
+        ipAddress: req.ip,
+      });
     });
-    const newBeneficiaryUserId = newBeneficiary?.id || null;
 
-    await tx.execute(
-      `
-        UPDATE tickets
-        SET attendee_name = $1,
-            attendee_email = $2,
-            attendee_phone = $3,
-            qr_token = $4,
-            attendee_user_id = $5,
-            attributed_at = NOW()
-        WHERE id = $6
-      `,
-      [
-        String(attendeeName).trim(),
-        newEmail,
-        phoneCheck.normalized,
-        newQrToken,
-        newBeneficiaryUserId,
-        ticket.id,
-      ]
-    );
-
-    await sendNotification(tx, {
-      eventId: ticket.event_id,
-      userId: newBeneficiaryUserId,
-      recipientEmail: newEmail,
-      type: 'ticket_transferred',
-      subject: `Un billet vous a été transféré - ${ticket.event_title}`,
-      body: `${ticket.attendee_name} vous a transféré le billet ${ticket.ticket_number} pour ${ticket.event_title}. Un nouveau QR code a été généré.`,
+    const updatedTicket = await loadTicketDetails(db, req.params.id);
+    const delivery = await dispatchTicketDelivery({
+      ticket: updatedTicket,
+      order: { buyer_email: updatedTicket?.buyer_email },
+      publicOrigin: resolvePublicOrigin(req),
+      fallbackToBuyerEmail: false,
     });
 
-    await logAudit(tx, {
-      actorId: req.user.id,
-      actorEmail: req.user.email,
-      action: 'TICKET_TRANSFERRED',
-      targetType: 'ticket',
-      targetId: ticket.id,
-      details: { from: ticket.attendee_email, to: newEmail, toUserId: newBeneficiaryUserId },
-      ipAddress: req.ip,
-    });
-  });
-
-  const updatedTicket = await loadTicketDetails(db, ticket.id);
-  const delivery = await dispatchTicketDelivery({
-    ticket: updatedTicket,
-    order: { buyer_email: updatedTicket?.buyer_email },
-    publicOrigin: resolvePublicOrigin(req),
-    fallbackToBuyerEmail: false,
-  });
-
-  res.json({ ticket: updatedTicket, delivery });
+    res.json({ ticket: updatedTicket, delivery });
+  } catch (err) {
+    const { status, message } = resolveHttpError(err);
+    res.status(status).json({ error: message });
+  }
 });
 
 router.post('/:id/invalidate', requireAuth, async (req, res) => {
   const { reason = 'Invalidation manuelle' } = req.body || {};
+  const cleanReason = String(reason || 'Invalidation manuelle').trim();
   const db = getDb();
-  const ticket = await loadTicketDetails(db, req.params.id);
-  if (!ticket) return res.status(404).json({ error: 'Ticket introuvable.' });
 
-  const access = await getEventAccess(db, ticket.event_id, req.user);
-  if (!access.isCoOrganizer) return res.status(403).json({ error: 'Accès refusé.' });
+  try {
+    const info = await withTransaction(db, async (tx) => {
+      const locked = await tx.queryOne(
+        `
+          SELECT t.*, e.title AS event_title, o.buyer_email
+          FROM tickets t
+          JOIN events e ON e.id = t.event_id
+          JOIN orders o ON o.id = t.order_id
+          WHERE t.id = $1
+          FOR UPDATE OF t
+        `,
+        [req.params.id]
+      );
+      if (!locked) {
+        throw Object.assign(new Error('Ticket introuvable.'), { status: 404 });
+      }
 
-  await db.execute("UPDATE tickets SET status = 'invalidated' WHERE id = $1", [ticket.id]);
-  await logAudit(db, {
-    actorId: req.user.id,
-    actorEmail: req.user.email,
-    action: 'TICKET_INVALIDATED',
-    targetType: 'ticket',
-    targetId: ticket.id,
-    details: { reason },
-    ipAddress: req.ip,
-  });
+      const access = await getEventAccess(tx, locked.event_id, req.user);
+      if (!access.isCoOrganizer) {
+        throw Object.assign(new Error('Accès refusé.'), { status: 403 });
+      }
+      if (locked.status === 'invalidated') {
+        throw Object.assign(new Error('Ce billet est déjà invalidé.'), { status: 409 });
+      }
+      if (['cancelled', 'refunded'].includes(locked.status)) {
+        throw Object.assign(new Error(`Ce billet est déjà ${locked.status === 'refunded' ? 'remboursé' : 'annulé'}.`), {
+          status: 409,
+        });
+      }
 
-  const updatedTicket = await loadTicketDetails(db, ticket.id);
-  const delivery = await dispatchTicketDelivery({
-    ticket: updatedTicket,
-    order: { buyer_email: updatedTicket?.buyer_email },
-    publicOrigin: resolvePublicOrigin(req),
-    fallbackToBuyerEmail: false,
-  });
+      const revokedQrToken = `REVOKED_${generateId().toUpperCase()}`;
+      await tx.execute(
+        "UPDATE tickets SET status = 'invalidated', qr_token = $1, share_token = NULL WHERE id = $2",
+        [revokedQrToken, locked.id]
+      );
 
-  res.json({ ticket: updatedTicket, delivery });
+      const recipientEmail = locked.attendee_email || locked.buyer_email || '';
+      const subject = `Billet invalidé / annulé (${locked.ticket_number}) - ${locked.event_title}`;
+      const body = `Bonjour ${locked.attendee_name}, votre billet ${locked.ticket_number} pour "${locked.event_title}" a été invalidé (${cleanReason}). Son QR Code et son lien d’accès ne sont plus valables.`;
+
+      await sendNotification(tx, {
+        eventId: locked.event_id,
+        userId: locked.attendee_user_id || null,
+        recipientEmail: recipientEmail || locked.attendee_phone || '',
+        channel: 'email',
+        type: 'ticket_invalidated',
+        subject,
+        body,
+        dispatchExternal: false,
+      });
+
+      await logAudit(tx, {
+        actorId: req.user.id,
+        actorEmail: req.user.email,
+        action: 'TICKET_INVALIDATED',
+        targetType: 'ticket',
+        targetId: locked.id,
+        details: {
+          ticketNumber: locked.ticket_number,
+          reason: cleanReason,
+          previousStatus: locked.status,
+          qrRevoked: true,
+          shareTokenRevoked: Boolean(locked.share_token),
+        },
+        ipAddress: req.ip,
+      });
+
+      return { recipientEmail, subject, body };
+    });
+
+    if (process.env.NODE_ENV !== 'test' && info.recipientEmail && info.recipientEmail.includes('@')) {
+      void sendRealEmail({
+        to: info.recipientEmail,
+        subject: info.subject,
+        text: info.body,
+      }).catch(() => {});
+    }
+
+    const updatedTicket = await loadTicketDetails(db, req.params.id);
+    res.json({ ticket: updatedTicket, invalidated: true });
+  } catch (err) {
+    const { status, message } = resolveHttpError(err);
+    res.status(status).json({ error: message });
+  }
 });
 
 export default router;
