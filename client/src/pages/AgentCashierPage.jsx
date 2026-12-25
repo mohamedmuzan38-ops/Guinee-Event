@@ -141,11 +141,11 @@ export default function AgentCashierPage() {
       <div className="card">
         <div className="between responsive-stack-xs" style={{ gap: '0.85rem' }}>
           <div>
-            <div className="row" style={{ gap: '0.45rem', marginBottom: '0.2rem' }}>
-              <Store size={20} style={{ color: 'var(--navy)' }} />
-              <h1 style={{ margin: 0, fontSize: '1.45rem' }}>Caisse Agent — Paiements sur place</h1>
+            <div className="row" style={{ gap: '0.5rem', marginBottom: '0.2rem' }}>
+              <Store size={24} style={{ color: 'var(--navy)' }} />
+              <h1 style={{ margin: 0 }}>Caisse Agent — Paiements sur place</h1>
             </div>
-            <p className="muted" style={{ margin: 0 }}>
+            <p className="page-subtitle">
               Agent connecté : <strong>{user?.name}</strong> ({user?.email}) · Seul un agent autorisé peut encaisser et activer les QR Codes.
             </p>
           </div>

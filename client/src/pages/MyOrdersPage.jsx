@@ -86,7 +86,22 @@ export default function MyOrdersPage() {
   }
 
   if (loading) {
-    return <p className="muted">Chargement de vos commandes...</p>;
+    return (
+      <div className="grid" style={{ gap: '1rem' }} aria-busy="true" aria-label="Chargement de vos commandes">
+        <div className="card">
+          <div className="skeleton-body" style={{ padding: 0 }}>
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '36%', height: 24 }} />
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '62%' }} />
+          </div>
+        </div>
+        <div className="card">
+          <div className="skeleton-body" style={{ padding: 0 }}>
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '48%', height: 20 }} />
+            <div className="skeleton-shimmer" style={{ width: '100%', height: 84 }} />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!user) {
@@ -116,7 +131,7 @@ export default function MyOrdersPage() {
       <div className="between responsive-stack-xs">
         <div>
           <h1 style={{ margin: 0 }}>Mes commandes</h1>
-          <p className="muted" style={{ margin: '0.25rem 0 0' }}>
+          <p className="page-subtitle">
             Retrouvez vos achats payés et le détail d’attribution à chaque bénéficiaire, séparés de vos billets personnels.
           </p>
         </div>

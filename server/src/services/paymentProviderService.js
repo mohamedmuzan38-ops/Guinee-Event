@@ -169,7 +169,7 @@ export async function initiateProviderPayment({
             partyIdType: 'MSISDN',
             partyId: payerPhone.replace(/[^\d]/g, ''),
           },
-          payerMessage: `Guinévent ${order.order_number}`,
+          payerMessage: `Guinée-Event ${order.order_number}`,
           payeeNote: `Commande ${order.order_number}`,
         }),
       });

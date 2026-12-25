@@ -244,7 +244,7 @@ export default function TicketCard({
       {showBeneficiaryBox && ticket.attendee_is_registered && (
         <div className="ticket-tier-share">
           <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-            Bénéficiaire inscrit(e) sur Guinévent — le billet est disponible directement dans son espace « Mes billets ».
+            Bénéficiaire inscrit(e) sur Guinée-Event — le billet est disponible directement dans son espace « Mes billets ».
           </span>
         </div>
       )}

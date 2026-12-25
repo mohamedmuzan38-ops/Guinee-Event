@@ -212,7 +212,7 @@ export default function ScannerPage() {
     <div className="grid" style={{ maxWidth: 680, margin: '0 auto', gap: '1rem' }}>
       <div className="card">
         <div className="between responsive-stack-xs" style={{ marginBottom: '0.75rem' }}>
-          <h1 style={{ margin: 0, fontSize: '1.35rem' }}>Contrôle d’accès &amp; Scan QR</h1>
+          <h1 style={{ margin: 0 }}>Contrôle d’accès &amp; Scan QR</h1>
           <div className="row responsive-stack-xs">
             <Link to="/cashier" className="btn btn-sm btn-primary">
               <Store size={15} /> Caisse sur place
@@ -269,7 +269,7 @@ export default function ScannerPage() {
               <XCircle size={32} />
             )}
           </div>
-          <div style={{ fontSize: '1.2rem', fontWeight: 800 }}>
+          <div className="price-important" style={{ color: '#ffffff' }}>
             {scanFeedback.result === 'valid'
               ? 'ENTRÉE AUTORISÉE'
               : scanFeedback.result === 'already_used'
@@ -316,7 +316,7 @@ export default function ScannerPage() {
       </div>
 
       <div className="card">
-        <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Recherche manuelle (QR illisible)</h2>
+        <h3 style={{ marginTop: 0 }}>Recherche manuelle (QR illisible)</h3>
         <form className="row responsive-stack-xs" onSubmit={handleSearch}>
           <input
             className="input"

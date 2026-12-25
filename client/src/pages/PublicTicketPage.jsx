@@ -86,6 +86,9 @@ export default function PublicTicketPage() {
           <div className="row" style={{ marginBottom: '0.5rem' }}>
             <span className="badge badge-info">{ticket.event_category}</span>
             <span className="badge badge-neutral">Organisé par {ticket.organizer_name}</span>
+            <span className="typo-decorative-kicker" style={{ color: 'var(--navy)' }}>
+              Pass officiel
+            </span>
           </div>
           <h2 style={{ margin: '0 0 0.5rem' }}>Informations sur l’événement</h2>
           {ticket.event_description && (

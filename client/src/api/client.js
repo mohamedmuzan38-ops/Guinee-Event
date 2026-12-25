@@ -60,3 +60,21 @@ export function formatDate(iso) {
     timeStyle: 'short',
   });
 }
+
+export function formatEventDateOnly(iso) {
+  if (!iso) return '-';
+  return new Intl.DateTimeFormat('fr-FR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(iso));
+}
+
+export function formatEventTimeOnly(iso) {
+  if (!iso) return '-';
+  return new Intl.DateTimeFormat('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso));
+}

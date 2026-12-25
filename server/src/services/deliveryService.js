@@ -333,7 +333,7 @@ function buildTicketEmailContent({ ticket, ticketLink, eventTitle, eventDateStr,
     <div style="font-family: 'Segoe UI', Arial, sans-serif; background:#F2F7FC; padding:24px; color:#1E293B;">
       <div style="max-width:560px; margin:0 auto; background:#FFFFFF; border:1px solid #DCE6F2; border-radius:16px; overflow:hidden;">
         <div style="background:#123B5D; color:#FFFFFF; padding:20px 24px;">
-          <div style="font-size:12px; letter-spacing:0.08em; text-transform:uppercase; opacity:0.85;">Guinévent · Billet QR Officiel</div>
+          <div style="font-size:12px; letter-spacing:0.08em; text-transform:uppercase; opacity:0.85;">Guinée-Event · Billet QR Officiel</div>
           <h1 style="margin:6px 0 0; font-size:20px; color:#FFFFFF;">${safeEvent}</h1>
         </div>
         <div style="padding:22px 24px;">
@@ -380,7 +380,7 @@ export async function dispatchTicketDelivery({
 
   const baseUrl = (publicOrigin || resolvePublicOrigin()).replace(/\/+$/, '');
   const ticketLink = ticket.share_token ? `${baseUrl}/ticket/${ticket.share_token}` : '';
-  const eventTitle = ticket.event_title || event?.title || 'Événement Guinévent';
+  const eventTitle = ticket.event_title || event?.title || 'Événement Guinée-Event';
   const eventStartAt = ticket.event_start_at || event?.start_at;
   const locationName = ticket.location_name || event?.location_name || '';
   const address = ticket.address || event?.address || '';
@@ -461,7 +461,7 @@ export async function dispatchTicketDelivery({
   const targetPhone = String(ticket.attendee_phone || '').trim();
   const channel = ticket.delivery_channel === 'sms' ? 'sms' : ticket.delivery_channel === 'whatsapp' ? 'whatsapp' : '';
   if (targetPhone && (channel === 'whatsapp' || channel === 'sms')) {
-    const msg = `Guinévent : Bonjour ${ticket.attendee_name}, votre billet ${ticket.ticket_number} pour "${eventTitle}" est prêt. Ouvrez votre QR code ici : ${ticketLink}`;
+    const msg = `Guinée-Event : Bonjour ${ticket.attendee_name}, votre billet ${ticket.ticket_number} pour "${eventTitle}" est prêt. Ouvrez votre QR code ici : ${ticketLink}`;
     phoneResult = channel === 'sms'
       ? await sendRealSms({ to: targetPhone, message: msg })
       : await sendRealWhatsapp({ to: targetPhone, message: msg });

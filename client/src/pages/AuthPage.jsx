@@ -11,6 +11,10 @@ import {
   KeyRound,
   LogIn,
   ArrowRight,
+  AlertCircle,
+  CheckCircle2,
+  ShieldCheck,
+  Loader2,
 } from 'lucide-react';
 import { apiRequest } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -23,6 +27,8 @@ const DEMO_ACCOUNTS = [
   { label: 'Scanner', email: 'scanner@evt.local', pass: 'Scan123!' },
   { label: 'Admin', email: 'admin@evt.local', pass: 'Admin123!' },
 ];
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function GoogleIcon() {
   return (
@@ -44,6 +50,16 @@ function FacebookIcon() {
         d="M13.3 19v-6.4h2.1l.3-2.5h-2.4V8.5c0-.7.2-1.2 1.2-1.2h1.3V5.1c-.2 0-1-.1-1.9-.1-1.9 0-3.2 1.2-3.2 3.3v1.8H8.6v2.5h2.1V19h2.6z"
       />
     </svg>
+  );
+}
+
+function FieldError({ id, message }) {
+  if (!message) return null;
+  return (
+    <span id={id} className="fx-auth-field-error" role="alert">
+      <AlertCircle size={13} />
+      <span>{message}</span>
+    </span>
   );
 }
 
@@ -79,8 +95,18 @@ export default function AuthPage() {
   const [newPassword, setNewPassword] = useState('');
   const [profileName, setProfileName] = useState(user?.name || '');
   const [profilePhone, setProfilePhone] = useState(user?.phone || '');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  function clearFieldError(field) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const copy = { ...prev };
+      delete copy[field];
+      return copy;
+    });
+  }
 
   function clearAuthForms() {
     setLoginForm(EMPTY_LOGIN_FORM);
@@ -88,6 +114,7 @@ export default function AuthPage() {
     setForgotEmail('');
     setResetToken('');
     setNewPassword('');
+    setFieldErrors({});
     setShowPassword(false);
     setShowNewPassword(false);
     setShowDemoPicker(false);
@@ -115,18 +142,34 @@ export default function AuthPage() {
   async function handleLogin(e) {
     e.preventDefault();
     setError('');
+    const nextErrors = {};
     const identifier = String(loginForm.email || '').trim();
-    if (!identifier.includes('@')) {
+
+    if (!identifier) {
+      nextErrors.email = 'Veuillez saisir votre adresse e-mail ou numéro guinéen.';
+    } else if (identifier.includes('@')) {
+      if (!EMAIL_PATTERN.test(identifier)) {
+        nextErrors.email = 'Format d’adresse e-mail invalide (ex. nom@domaine.com).';
+      }
+    } else {
       const phoneCheck = validateGuineaPhone(identifier, { required: true });
       if (!phoneCheck.valid) {
-        setError(
-          /^[+\d\s().-]+$/.test(identifier)
-            ? phoneCheck.error
-            : 'Identifiant invalide : saisissez une adresse e-mail ou un numéro guinéen à 9 chiffres.'
-        );
-        return;
+        nextErrors.email = /^[+\d\s().-]+$/.test(identifier)
+          ? phoneCheck.error
+          : 'Identifiant invalide : saisissez une adresse e-mail ou un numéro guinéen à 9 chiffres.';
       }
     }
+
+    if (!loginForm.password) {
+      nextErrors.password = 'Veuillez saisir votre mot de passe.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
     setSubmitting(true);
     try {
       const logged = await login(identifier, loginForm.password);
@@ -145,14 +188,34 @@ export default function AuthPage() {
   async function handleRegister(e) {
     e.preventDefault();
     setError('');
+    const nextErrors = {};
+
+    if (!registerForm.name.trim()) {
+      nextErrors.name = 'Veuillez renseigner votre nom complet.';
+    }
+    if (!registerForm.email.trim() || !EMAIL_PATTERN.test(registerForm.email.trim())) {
+      nextErrors.email = 'Veuillez saisir une adresse e-mail valide.';
+    }
     const phoneCheck = validateGuineaPhone(registerForm.phone, {
       required: true,
       requiredMessage: 'Le numéro de téléphone guinéen est obligatoire (9 chiffres commençant par 6).',
     });
     if (!phoneCheck.valid) {
-      setError(phoneCheck.error);
+      nextErrors.phone = phoneCheck.error;
+    }
+    if (!registerForm.password || registerForm.password.length < 6) {
+      nextErrors.password = 'Le mot de passe doit contenir au moins 6 caractères.';
+    }
+    if (!registerForm.consentGdpr) {
+      nextErrors.consentGdpr = 'Veuillez accepter la politique de confidentialité pour continuer.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
+
+    setFieldErrors({});
     setSubmitting(true);
     try {
       const res = await register({
@@ -173,6 +236,11 @@ export default function AuthPage() {
     e.preventDefault();
     setError('');
     setMessage('');
+    if (!forgotEmail.trim() || !EMAIL_PATTERN.test(forgotEmail.trim())) {
+      setFieldErrors((prev) => ({ ...prev, forgotEmail: 'Veuillez saisir une adresse e-mail valide.' }));
+      return;
+    }
+    setSubmitting(true);
     try {
       const res = await apiRequest('/api/auth/forgot-password', {
         method: 'POST',
@@ -181,12 +249,26 @@ export default function AuthPage() {
       setMessage(res.message);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
   async function handleReset(e) {
     e.preventDefault();
     setError('');
+    const nextErrors = {};
+    if (!resetToken.trim()) {
+      nextErrors.resetToken = 'Veuillez saisir le code reçu par e-mail.';
+    }
+    if (!newPassword || newPassword.length < 6) {
+      nextErrors.newPassword = 'Le nouveau mot de passe doit contenir au moins 6 caractères.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors((prev) => ({ ...prev, ...nextErrors }));
+      return;
+    }
+    setSubmitting(true);
     try {
       const res = await apiRequest('/api/auth/reset-password', {
         method: 'POST',
@@ -197,6 +279,8 @@ export default function AuthPage() {
       setMode('login');
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -229,7 +313,7 @@ export default function AuthPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mes-donnees-festivax.json`;
+    a.download = `mes-donnees-guinee-event.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -283,65 +367,105 @@ export default function AuthPage() {
       <span className="fx-auth-dots fx-auth-dots--br" aria-hidden="true" />
 
       <div className="fx-auth-card">
-        {/* Clean Centered White Form Card */}
         <section className="fx-auth-right">
           <div className="fx-auth-form-wrap">
             <div className="fx-auth-avatar" aria-hidden="true">
-              <User size={28} fill="currentColor" strokeWidth={1.6} />
+              <User size={28} strokeWidth={2} />
             </div>
 
-            <h2 className="fx-auth-script-title">
+            <h1 className="fx-auth-script-title">
               {mode === 'login' && 'Connectez-vous'}
               {mode === 'register' && 'Créer un compte'}
               {mode === 'forgot' && 'Mot de passe oublié'}
-            </h2>
+            </h1>
             <p className="fx-auth-subtitle">
               {mode === 'login' && 'Accédez à votre compte pour continuer'}
-              {mode === 'register' && 'Rejoignez FestivaX en quelques secondes'}
+              {mode === 'register' && 'Rejoignez Guinée-Event en quelques secondes'}
               {mode === 'forgot' && 'Recevez un code de réinitialisation par e-mail'}
             </p>
 
-            {error && <div className="alert alert-error">{error}</div>}
-            {message && <div className="alert alert-success">{message}</div>}
+            {error && (
+              <div className="alert alert-error" role="alert">
+                <div className="meta-item">
+                  <AlertCircle size={17} style={{ color: 'var(--danger)' }} />
+                  <span>{error}</span>
+                </div>
+              </div>
+            )}
+            {message && (
+              <div className="alert alert-success" role="status">
+                <div className="meta-item">
+                  <CheckCircle2 size={17} style={{ color: 'var(--success)' }} />
+                  <span>{message}</span>
+                </div>
+              </div>
+            )}
 
             {mode === 'login' && (
               <>
-                <form key="login-form" onSubmit={handleLogin} autoComplete={rememberMe ? 'on' : 'off'}>
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><Mail size={18} /></span>
-                    <input
-                      id="login-email"
-                      name="loginEmail"
-                      className="fx-auth-input"
-                      placeholder="Adresse e-mail ou téléphone (6XX XX XX XX)"
-                      autoComplete={rememberMe ? 'username' : 'off'}
-                      required
-                      value={loginForm.email}
-                      onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
-                    />
+                <form key="login-form" onSubmit={handleLogin} autoComplete={rememberMe ? 'on' : 'off'} noValidate>
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="login-email">
+                      Adresse e-mail ou téléphone
+                    </label>
+                    <div className={`fx-auth-input-row${fieldErrors.email ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true">
+                        <Mail size={18} />
+                      </span>
+                      <input
+                        id="login-email"
+                        name="loginEmail"
+                        className="fx-auth-input"
+                        placeholder="exemple@domaine.com ou 620 00 00 00"
+                        autoComplete={rememberMe ? 'username' : 'off'}
+                        aria-invalid={Boolean(fieldErrors.email)}
+                        aria-describedby={fieldErrors.email ? 'login-email-error' : undefined}
+                        value={loginForm.email}
+                        onChange={(e) => {
+                          setLoginForm({ ...loginForm, email: e.target.value });
+                          clearFieldError('email');
+                          setError('');
+                        }}
+                      />
+                    </div>
+                    <FieldError id="login-email-error" message={fieldErrors.email} />
                   </div>
 
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><Lock size={18} /></span>
-                    <input
-                      id="login-password"
-                      name="loginPassword"
-                      type={showPassword ? 'text' : 'password'}
-                      className="fx-auth-input fx-auth-input--pw"
-                      placeholder="Mot de passe"
-                      autoComplete={rememberMe ? 'current-password' : 'off'}
-                      required
-                      value={loginForm.password}
-                      onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className="fx-auth-eye"
-                      aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                      onClick={() => setShowPassword((prev) => !prev)}
-                    >
-                      {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
-                    </button>
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="login-password">
+                      Mot de passe
+                    </label>
+                    <div className={`fx-auth-input-row${fieldErrors.password ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true">
+                        <Lock size={18} />
+                      </span>
+                      <input
+                        id="login-password"
+                        name="loginPassword"
+                        type={showPassword ? 'text' : 'password'}
+                        className="fx-auth-input fx-auth-input--pw"
+                        placeholder="Votre mot de passe"
+                        autoComplete={rememberMe ? 'current-password' : 'off'}
+                        aria-invalid={Boolean(fieldErrors.password)}
+                        aria-describedby={fieldErrors.password ? 'login-password-error' : undefined}
+                        value={loginForm.password}
+                        onChange={(e) => {
+                          setLoginForm({ ...loginForm, password: e.target.value });
+                          clearFieldError('password');
+                          setError('');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="fx-auth-eye"
+                        aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                        title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                      >
+                        {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
+                      </button>
+                    </div>
+                    <FieldError id="login-password-error" message={fieldErrors.password} />
                   </div>
 
                   <div className="fx-auth-options">
@@ -363,8 +487,8 @@ export default function AuthPage() {
                   </div>
 
                   <button type="submit" className="fx-auth-submit" disabled={submitting}>
-                    <LogIn size={18} />
-                    <span>{submitting ? 'Connexion...' : 'Se connecter'}</span>
+                    {submitting ? <Loader2 size={18} className="spin" /> : <LogIn size={18} />}
+                    <span>{submitting ? 'Connexion en cours...' : 'Se connecter'}</span>
                   </button>
                 </form>
 
@@ -400,7 +524,11 @@ export default function AuthPage() {
                           key={d.label}
                           type="button"
                           className="fx-auth-demo-pill"
-                          onClick={() => setLoginForm({ email: d.email, password: d.pass })}
+                          onClick={() => {
+                            setFieldErrors({});
+                            setError('');
+                            setLoginForm({ email: d.email, password: d.pass });
+                          }}
                         >
                           {d.label}
                         </button>
@@ -409,7 +537,7 @@ export default function AuthPage() {
                   </div>
                 )}
 
-                <div className="fx-auth-register-box" style={{ marginTop: showDemoPicker ? '0.75rem' : 0 }}>
+                <div className="fx-auth-register-box" style={{ marginTop: showDemoPicker ? '0.85rem' : 0 }}>
                   <span className="fx-auth-register-left">
                     <span className="fx-auth-register-icon"><UserPlus size={15} /></span>
                     <span>Vous n’avez pas de compte ?</span>
@@ -423,55 +551,86 @@ export default function AuthPage() {
                     <ArrowRight size={14} />
                   </button>
                 </div>
+
+                <div className="fx-auth-trust-note">
+                  <ShieldCheck size={14} />
+                  <span>Connexion chiffrée &amp; authentification sécurisée</span>
+                </div>
               </>
             )}
 
             {mode === 'register' && (
               <>
-                <form key="register-form" onSubmit={handleRegister} autoComplete="off">
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><User size={18} /></span>
-                    <input
-                      id="register-name"
-                      name="registerName"
-                      className="fx-auth-input"
-                      placeholder="Nom complet *"
-                      autoComplete="off"
-                      required
-                      value={registerForm.name}
-                      onChange={(e) => setRegisterForm({ ...registerForm, name: e.target.value })}
-                    />
+                <form key="register-form" onSubmit={handleRegister} autoComplete="off" noValidate>
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="register-name">Nom complet *</label>
+                    <div className={`fx-auth-input-row${fieldErrors.name ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true"><User size={18} /></span>
+                      <input
+                        id="register-name"
+                        name="registerName"
+                        className="fx-auth-input"
+                        placeholder="Ex. Mamadou Diallo"
+                        autoComplete="off"
+                        aria-invalid={Boolean(fieldErrors.name)}
+                        value={registerForm.name}
+                        onChange={(e) => {
+                          setRegisterForm({ ...registerForm, name: e.target.value });
+                          clearFieldError('name');
+                        }}
+                      />
+                    </div>
+                    <FieldError id="register-name-error" message={fieldErrors.name} />
                   </div>
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><Mail size={18} /></span>
-                    <input
-                      id="register-email"
-                      name="registerEmail"
-                      type="email"
-                      className="fx-auth-input"
-                      placeholder="Adresse e-mail *"
-                      autoComplete="off"
-                      required
-                      value={registerForm.email}
-                      onChange={(e) => setRegisterForm({ ...registerForm, email: e.target.value })}
-                    />
+
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="register-email">Adresse e-mail *</label>
+                    <div className={`fx-auth-input-row${fieldErrors.email ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true"><Mail size={18} /></span>
+                      <input
+                        id="register-email"
+                        name="registerEmail"
+                        type="email"
+                        className="fx-auth-input"
+                        placeholder="nom@domaine.com"
+                        autoComplete="off"
+                        aria-invalid={Boolean(fieldErrors.email)}
+                        value={registerForm.email}
+                        onChange={(e) => {
+                          setRegisterForm({ ...registerForm, email: e.target.value });
+                          clearFieldError('email');
+                        }}
+                      />
+                    </div>
+                    <FieldError id="register-email-error" message={fieldErrors.email} />
                   </div>
-                  <PhoneInput
-                    id="register-phone"
-                    name="registerPhone"
-                    autoComplete="off"
-                    variant="auth"
-                    required
-                    placeholder="Téléphone guinéen (620 00 00 00) *"
-                    value={registerForm.phone}
-                    onChange={(val) => setRegisterForm({ ...registerForm, phone: val })}
-                  />
-                  <div className="field" style={{ marginBottom: '0.9rem' }}>
+
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="register-phone">Téléphone guinéen *</label>
+                    <PhoneInput
+                      id="register-phone"
+                      name="registerPhone"
+                      autoComplete="off"
+                      variant="auth"
+                      hasError={Boolean(fieldErrors.phone)}
+                      required
+                      placeholder="620 00 00 00"
+                      value={registerForm.phone}
+                      onChange={(val) => {
+                        setRegisterForm({ ...registerForm, phone: val });
+                        clearFieldError('phone');
+                      }}
+                    />
+                    <FieldError id="register-phone-error" message={fieldErrors.phone} />
+                  </div>
+
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="register-role">Type de compte</label>
                     <select
                       id="register-role"
                       name="registerRole"
                       className="select"
-                      style={{ height: 44, borderRadius: 11 }}
+                      style={{ height: 48, borderRadius: 12, backgroundColor: '#f9fcff', borderWidth: '1.5px' }}
                       value={registerForm.role}
                       onChange={(e) => setRegisterForm({ ...registerForm, role: e.target.value })}
                     >
@@ -479,63 +638,81 @@ export default function AuthPage() {
                       <option value="organizer">Organisateur d’événements</option>
                     </select>
                   </div>
+
                   {registerForm.role === 'organizer' && (
-                    <div className="fx-auth-input-row">
-                      <span className="fx-auth-input-icon"><Building2 size={18} /></span>
-                      <input
-                        id="register-org"
-                        name="registerOrganization"
-                        className="fx-auth-input"
-                        placeholder="Nom de l’organisation"
-                        autoComplete="off"
-                        value={registerForm.organizationName}
-                        onChange={(e) => setRegisterForm({ ...registerForm, organizationName: e.target.value })}
-                      />
+                    <div className="fx-auth-field">
+                      <label className="fx-auth-label" htmlFor="register-org">Nom de l’organisation</label>
+                      <div className="fx-auth-input-row">
+                        <span className="fx-auth-input-icon" aria-hidden="true"><Building2 size={18} /></span>
+                        <input
+                          id="register-org"
+                          name="registerOrganization"
+                          className="fx-auth-input"
+                          placeholder="Votre structure ou collectif"
+                          autoComplete="off"
+                          value={registerForm.organizationName}
+                          onChange={(e) => setRegisterForm({ ...registerForm, organizationName: e.target.value })}
+                        />
+                      </div>
                     </div>
                   )}
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><Lock size={18} /></span>
-                    <input
-                      id="register-password"
-                      name="registerPassword"
-                      type={showPassword ? 'text' : 'password'}
-                      className="fx-auth-input fx-auth-input--pw"
-                      placeholder="Mot de passe (6+ caractères) *"
-                      autoComplete="new-password"
-                      required
-                      value={registerForm.password}
-                      onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className="fx-auth-eye"
-                      aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                      onClick={() => setShowPassword((prev) => !prev)}
-                    >
-                      {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
-                    </button>
+
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="register-password">Mot de passe *</label>
+                    <div className={`fx-auth-input-row${fieldErrors.password ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true"><Lock size={18} /></span>
+                      <input
+                        id="register-password"
+                        name="registerPassword"
+                        type={showPassword ? 'text' : 'password'}
+                        className="fx-auth-input fx-auth-input--pw"
+                        placeholder="6 caractères minimum"
+                        autoComplete="new-password"
+                        aria-invalid={Boolean(fieldErrors.password)}
+                        value={registerForm.password}
+                        onChange={(e) => {
+                          setRegisterForm({ ...registerForm, password: e.target.value });
+                          clearFieldError('password');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="fx-auth-eye"
+                        aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                        title={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                      >
+                        {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
+                      </button>
+                    </div>
+                    <FieldError id="register-password-error" message={fieldErrors.password} />
                   </div>
 
-                  <label className="fx-auth-remember" style={{ marginBottom: '1rem', fontSize: '0.82rem', alignItems: 'flex-start' }}>
-                    <input
-                      type="checkbox"
-                      style={{ marginTop: 3 }}
-                      checked={registerForm.consentGdpr}
-                      onChange={(e) => setRegisterForm({ ...registerForm, consentGdpr: e.target.checked })}
-                      required
-                    />
-                    <span>J’accepte la politique de confidentialité et le traitement de mes données.</span>
-                  </label>
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-remember" style={{ fontSize: '0.82rem', alignItems: 'flex-start' }}>
+                      <input
+                        type="checkbox"
+                        style={{ marginTop: 2 }}
+                        checked={registerForm.consentGdpr}
+                        onChange={(e) => {
+                          setRegisterForm({ ...registerForm, consentGdpr: e.target.checked });
+                          clearFieldError('consentGdpr');
+                        }}
+                      />
+                      <span>J’accepte la politique de confidentialité et le traitement de mes données.</span>
+                    </label>
+                    <FieldError id="register-gdpr-error" message={fieldErrors.consentGdpr} />
+                  </div>
 
                   <button type="submit" className="fx-auth-submit" disabled={submitting}>
-                    <UserPlus size={18} />
-                    <span>{submitting ? 'Création...' : 'Créer mon compte'}</span>
+                    {submitting ? <Loader2 size={18} className="spin" /> : <UserPlus size={18} />}
+                    <span>{submitting ? 'Création en cours...' : 'Créer mon compte'}</span>
                   </button>
                 </form>
 
-                <div className="fx-auth-register-box" style={{ marginTop: '1rem' }}>
+                <div className="fx-auth-register-box" style={{ marginTop: '1.1rem' }}>
                   <span className="fx-auth-register-left">
-                    <span>Déjà un compte FestivaX ?</span>
+                    <span>Déjà un compte Guinée-Event ?</span>
                   </span>
                   <button
                     type="button"
@@ -551,68 +728,93 @@ export default function AuthPage() {
 
             {mode === 'forgot' && (
               <>
-                <form key="forgot-form" onSubmit={handleForgot} autoComplete="off" style={{ marginBottom: '1rem' }}>
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><Mail size={18} /></span>
-                    <input
-                      id="forgot-email"
-                      name="forgotEmail"
-                      type="email"
-                      className="fx-auth-input"
-                      placeholder="Votre adresse e-mail"
-                      autoComplete="off"
-                      required
-                      value={forgotEmail}
-                      onChange={(e) => setForgotEmail(e.target.value)}
-                    />
+                <form key="forgot-form" onSubmit={handleForgot} autoComplete="off" style={{ marginBottom: '1.15rem' }} noValidate>
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="forgot-email">Votre adresse e-mail</label>
+                    <div className={`fx-auth-input-row${fieldErrors.forgotEmail ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true"><Mail size={18} /></span>
+                      <input
+                        id="forgot-email"
+                        name="forgotEmail"
+                        type="email"
+                        className="fx-auth-input"
+                        placeholder="exemple@domaine.com"
+                        autoComplete="off"
+                        aria-invalid={Boolean(fieldErrors.forgotEmail)}
+                        value={forgotEmail}
+                        onChange={(e) => {
+                          setForgotEmail(e.target.value);
+                          clearFieldError('forgotEmail');
+                        }}
+                      />
+                    </div>
+                    <FieldError id="forgot-email-error" message={fieldErrors.forgotEmail} />
                   </div>
-                  <button type="submit" className="btn btn-secondary" style={{ width: '100%', height: 42 }}>
-                    Envoyer le code
+                  <button type="submit" className="btn btn-secondary" style={{ width: '100%', height: 44 }} disabled={submitting}>
+                    {submitting ? 'Envoi en cours...' : 'Envoyer le code'}
                   </button>
                 </form>
 
-                <form key="reset-form" onSubmit={handleReset} autoComplete="off">
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><KeyRound size={18} /></span>
-                    <input
-                      id="reset-token"
-                      name="resetToken"
-                      className="fx-auth-input"
-                      placeholder="Code de réinitialisation"
-                      autoComplete="off"
-                      required
-                      value={resetToken}
-                      onChange={(e) => setResetToken(e.target.value)}
-                    />
+                <form key="reset-form" onSubmit={handleReset} autoComplete="off" noValidate>
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="reset-token">Code de réinitialisation</label>
+                    <div className={`fx-auth-input-row${fieldErrors.resetToken ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true"><KeyRound size={18} /></span>
+                      <input
+                        id="reset-token"
+                        name="resetToken"
+                        className="fx-auth-input"
+                        placeholder="Code reçu par e-mail"
+                        autoComplete="off"
+                        aria-invalid={Boolean(fieldErrors.resetToken)}
+                        value={resetToken}
+                        onChange={(e) => {
+                          setResetToken(e.target.value);
+                          clearFieldError('resetToken');
+                        }}
+                      />
+                    </div>
+                    <FieldError id="reset-token-error" message={fieldErrors.resetToken} />
                   </div>
-                  <div className="fx-auth-input-row">
-                    <span className="fx-auth-input-icon"><Lock size={18} /></span>
-                    <input
-                      id="reset-new-password"
-                      name="resetNewPassword"
-                      type={showNewPassword ? 'text' : 'password'}
-                      className="fx-auth-input fx-auth-input--pw"
-                      placeholder="Nouveau mot de passe"
-                      autoComplete="new-password"
-                      required
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="fx-auth-eye"
-                      aria-label={showNewPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                      onClick={() => setShowNewPassword((prev) => !prev)}
-                    >
-                      {showNewPassword ? <Eye size={18} /> : <EyeOff size={18} />}
-                    </button>
+
+                  <div className="fx-auth-field">
+                    <label className="fx-auth-label" htmlFor="reset-new-password">Nouveau mot de passe</label>
+                    <div className={`fx-auth-input-row${fieldErrors.newPassword ? ' fx-auth-input-row--error' : ''}`}>
+                      <span className="fx-auth-input-icon" aria-hidden="true"><Lock size={18} /></span>
+                      <input
+                        id="reset-new-password"
+                        name="resetNewPassword"
+                        type={showNewPassword ? 'text' : 'password'}
+                        className="fx-auth-input fx-auth-input--pw"
+                        placeholder="6 caractères minimum"
+                        autoComplete="new-password"
+                        aria-invalid={Boolean(fieldErrors.newPassword)}
+                        value={newPassword}
+                        onChange={(e) => {
+                          setNewPassword(e.target.value);
+                          clearFieldError('newPassword');
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="fx-auth-eye"
+                        aria-label={showNewPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                        title={showNewPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                      >
+                        {showNewPassword ? <Eye size={18} /> : <EyeOff size={18} />}
+                      </button>
+                    </div>
+                    <FieldError id="reset-new-password-error" message={fieldErrors.newPassword} />
                   </div>
-                  <button type="submit" className="fx-auth-submit">
-                    Réinitialiser le mot de passe
+
+                  <button type="submit" className="fx-auth-submit" disabled={submitting}>
+                    {submitting && <Loader2 size={18} className="spin" />}
+                    <span>Réinitialiser le mot de passe</span>
                   </button>
                 </form>
 
-                <div className="fx-auth-register-box" style={{ marginTop: '1rem' }}>
+                <div className="fx-auth-register-box" style={{ marginTop: '1.1rem' }}>
                   <span className="fx-auth-register-left">
                     <span>Retour à la connexion</span>
                   </span>

@@ -53,6 +53,7 @@ export default function PhoneInput({
   name,
   autoComplete,
   variant = 'default',
+  hasError = false,
   placeholder,
 }) {
   const inputRef = useRef(null);
@@ -101,7 +102,11 @@ export default function PhoneInput({
   }
 
   return (
-    <div className={`phone-field ${variant === 'auth' ? 'phone-field--auth' : ''}`}>
+    <div
+      className={`phone-field ${variant === 'auth' ? 'phone-field--auth' : ''}${
+        hasError ? ' phone-field--error' : ''
+      }`}
+    >
       <div className="phone-country-wrap" title={`${GUINEA.name} (${GUINEA.dial})`}>
         <GuineaFlag />
         <span className="phone-dial">{GUINEA.dial}</span>

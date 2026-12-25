@@ -89,7 +89,7 @@ export default function MyTicketsPage() {
       <div className="between responsive-stack-xs">
         <div>
           <h1 style={{ margin: 0 }}>Mes billets</h1>
-          <p className="muted" style={{ margin: '0.25rem 0 0' }}>
+          <p className="page-subtitle">
             {user
               ? 'Uniquement les billets QR dont vous êtes personnellement le bénéficiaire.'
               : 'Consultez vos billets invité ou connectez-vous pour retrouver vos billets personnels.'}

@@ -5,6 +5,7 @@ import { apiRequest, formatDate, formatMoney, getToken } from '../api/client.js'
 import StatusBadge from '../components/StatusBadge.jsx';
 import PosterModal, { ClickablePoster } from '../components/PosterModal.jsx';
 import { TICKET_TIERS } from '../utils/ticketTiers.js';
+import { EVENT_CATEGORIES } from '../utils/categories.js';
 
 function createTicketCategory(tier = 'standard', overrides = {}) {
   const meta = TICKET_TIERS[tier] || TICKET_TIERS.standard;
@@ -376,12 +377,9 @@ export default function OrganizerDashboardPage() {
             <div className="field">
               <label className="label">Catégorie</label>
               <select className="select" value={newEvent.category} onChange={(e) => setNewEvent({ ...newEvent, category: e.target.value })}>
-                <option>Conférence</option>
-                <option>Concert</option>
-                <option>Formation</option>
-                <option>Séminaire</option>
-                <option>Soirée</option>
-                <option>Associatif</option>
+                {EVENT_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
               </select>
             </div>
             <div className="field">
@@ -426,7 +424,7 @@ export default function OrganizerDashboardPage() {
           <div style={{ margin: '0.5rem 0 1rem', padding: '1rem', borderRadius: 12, background: 'var(--bg)', border: '1px solid var(--border)' }}>
             <div className="between" style={{ marginBottom: '0.85rem' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.02rem' }}>
+                <h3 style={{ margin: 0 }}>
                   <Ticket size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />
                   Catégories de billets ({newEvent.ticketTypes.length})
                 </h3>
@@ -680,7 +678,7 @@ export default function OrganizerDashboardPage() {
         <>
           <div className="card">
             <div className="between" style={{ marginBottom: '0.85rem' }}>
-              <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Mes événements ({events.length})</h2>
+              <h2 style={{ margin: 0 }}>Mes événements ({events.length})</h2>
               <span className="muted" style={{ fontSize: '0.82rem' }}>
                 Cliquez sur un événement pour afficher et gérer son tableau de bord
               </span>
@@ -709,7 +707,9 @@ export default function OrganizerDashboardPage() {
                     }}
                   >
                     <div className="between" style={{ width: '100%' }}>
-                      <strong style={{ fontSize: '0.96rem', color: 'var(--text)' }}>{ev.title}</strong>
+                      <strong style={{ fontFamily: 'var(--font-heading)', fontSize: '1rem', color: 'var(--navy)' }}>
+                        {ev.title}
+                      </strong>
                       <StatusBadge status={ev.status} />
                     </div>
                     <div className="muted" style={{ fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: 2 }}>

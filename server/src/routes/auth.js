@@ -83,7 +83,7 @@ router.post('/register', authLimiter, async (req, res) => {
       userId,
       recipientEmail: normalizedEmail,
       type: 'account_verification',
-      subject: 'Bienvenue sur FestivaX - Vérification de votre compte',
+      subject: 'Bienvenue sur Guinée-Event - Vérification de votre compte',
       body: `Bonjour ${name}, votre code de vérification est : ${verificationCode}.`,
     });
 

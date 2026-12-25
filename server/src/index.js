@@ -148,6 +148,6 @@ const isDirectRun =
 if (isDirectRun) {
   const app = await createApp({ deferInitOnError: true });
   app.listen(config.port, config.host, () => {
-    console.log(`FestivaX API prête sur http://localhost:${config.port} (PostgreSQL)`);
+    console.log(`Guinée-Event API prête sur http://localhost:${config.port} (PostgreSQL)`);
   });
 }

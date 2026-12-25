@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useLocation } from 'react-router-dom';
 import {
   Smartphone,
   Store,
@@ -23,6 +23,7 @@ import { buildTicketShareLinks } from '../utils/shareLinks.js';
 
 export default function CheckoutPage() {
   const { orderId } = useParams();
+  const location = useLocation();
   const { user } = useAuth();
   const [order, setOrder] = useState(null);
   const [tickets, setTickets] = useState([]);
@@ -33,7 +34,11 @@ export default function CheckoutPage() {
   const [initiatedInfo, setInitiatedInfo] = useState(null);
   const [secondsLeft, setSecondsLeft] = useState(null);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() =>
+    location.state?.justReserved
+      ? 'Votre réservation est bien enregistrée ! Choisissez votre mode de paiement pour activer vos billets.'
+      : ''
+  );
   const [copiedId, setCopiedId] = useState('');
   const [copiedRef, setCopiedRef] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -184,7 +189,25 @@ export default function CheckoutPage() {
   }
 
   if (!order) {
-    return error ? <div className="alert alert-error">{error}</div> : <p className="muted">Chargement de la commande...</p>;
+    return error ? (
+      <div className="alert alert-error">{error}</div>
+    ) : (
+      <div className="grid" style={{ maxWidth: 860, margin: '0 auto', gap: '1.25rem' }} aria-busy="true" aria-label="Chargement de la commande">
+        <div className="card">
+          <div className="skeleton-body" style={{ padding: 0 }}>
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '32%' }} />
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '64%', height: 28 }} />
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '48%' }} />
+          </div>
+        </div>
+        <div className="card">
+          <div className="skeleton-body" style={{ padding: 0 }}>
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '44%', height: 22 }} />
+            <div className="skeleton-shimmer" style={{ width: '100%', height: 96 }} />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const mins = secondsLeft !== null ? Math.floor(secondsLeft / 60) : 0;
@@ -256,7 +279,7 @@ export default function CheckoutPage() {
             </div>
             <div className="checkout-total-box">
               <span className="muted">Total à payer</span>
-              <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--navy)' }}>
+              <div className="price-important">
                 {formatMoney(order.total_cents, order.currency)}
               </div>
             </div>
@@ -408,7 +431,7 @@ export default function CheckoutPage() {
             <div>
               <span className="muted" style={{ fontSize: '0.82rem' }}>Référence de réservation unique</span>
               <div className="row" style={{ gap: '0.5rem', marginTop: '0.2rem' }}>
-                <strong style={{ fontSize: '1.35rem', color: 'var(--navy)', letterSpacing: '0.03em' }}>
+                <strong className="code-ref-lg">
                   {order.order_number}
                 </strong>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyReference}>
@@ -418,7 +441,7 @@ export default function CheckoutPage() {
             </div>
             <div className="checkout-total-box">
               <span className="muted" style={{ fontSize: '0.82rem' }}>Montant à payer à l’agent</span>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--coral-hover)' }}>
+              <div className="price-important price-important--coral">
                 {formatMoney(order.total_cents, order.currency)}
               </div>
             </div>

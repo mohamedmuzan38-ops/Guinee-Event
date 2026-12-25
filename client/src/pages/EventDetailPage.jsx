@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Calendar, MapPin, Clock, Tag, Users, CheckCircle, Check, Crown, Star, Ticket, Gift, User } from 'lucide-react';
+import { Calendar, MapPin, Clock, Tag, Users, CheckCircle, Check, Crown, Star, Ticket, Gift, User, Loader2 } from 'lucide-react';
 import { apiRequest, formatDate, formatMoney } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import PhoneInput from '../components/PhoneInput.jsx';
@@ -109,7 +109,20 @@ export default function EventDetailPage() {
   }
 
   if (!event) {
-    return error ? <div className="alert alert-error">{error}</div> : <p className="muted">Chargement...</p>;
+    return error ? (
+      <div className="alert alert-error">{error}</div>
+    ) : (
+      <div className="grid" style={{ gap: '1.25rem' }} aria-busy="true" aria-label="Chargement de l'événement">
+        <div className="skeleton-card">
+          <div className="skeleton-shimmer" style={{ width: '100%', height: 280, borderRadius: 0 }} />
+          <div className="skeleton-body">
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '58%', height: 28 }} />
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '85%' }} />
+            <div className="skeleton-shimmer skeleton-line" style={{ width: '42%' }} />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const totalSelected = Object.values(quantities).reduce((a, b) => a + Number(b || 0), 0);
@@ -199,7 +212,7 @@ export default function EventDetailPage() {
           customAnswers,
         },
       });
-      navigate(`/checkout/${res.order.id}`);
+      navigate(`/checkout/${res.order.id}`, { state: { justReserved: true } });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -314,10 +327,10 @@ export default function EventDetailPage() {
                     <span className={`tier-badge tier-badge--${tier}`}>
                       <TierIcon size={13} /> {tierMeta.label}
                     </span>
-                    <strong style={{ fontSize: '1.1rem' }}>{formatMoney(tt.price_cents)}</strong>
+                    <strong className="price-important-sm">{formatMoney(tt.price_cents)}</strong>
                   </div>
 
-                  <h3 style={{ margin: '0.2rem 0 0.35rem', fontSize: '1.08rem' }}>{tt.name}</h3>
+                  <h3 style={{ margin: '0.2rem 0 0.35rem' }}>{tt.name}</h3>
                   <p className="muted" style={{ margin: '0 0 0.5rem', fontSize: '0.85rem' }}>
                     {tt.description || tierMeta.defaultDescription}
                   </p>
@@ -394,7 +407,7 @@ export default function EventDetailPage() {
         </div>
 
         <div style={{ padding: '0.95rem', borderRadius: 12, background: 'var(--bg)', border: '1px solid var(--border)', marginBottom: '1rem' }}>
-          <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.98rem' }}>
+          <h3 style={{ margin: '0 0 0.75rem' }}>
             Informations de l’acheteur (payeur)
           </h3>
           <div className="grid grid-2">
@@ -584,7 +597,7 @@ export default function EventDetailPage() {
         <div className="between responsive-stack-xs" style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
           <div>
             <div className="muted">Total estimé ({totalSelected} billet(s))</div>
-            <strong style={{ fontSize: '1.25rem' }}>{formatMoney(estimatedSubtotal)}</strong>
+            <strong className="price-important">{formatMoney(estimatedSubtotal)}</strong>
           </div>
           {event.remaining_capacity <= 0 ? (
             <button type="button" className="btn btn-secondary" onClick={handleJoinWaitlist}>
@@ -592,8 +605,8 @@ export default function EventDetailPage() {
             </button>
           ) : (
             <button type="submit" className="btn btn-coral" disabled={submitting}>
-              <CheckCircle size={17} />
-              {submitting ? 'Réservation...' : 'Réserver & Continuer'}
+              {submitting ? <Loader2 size={17} className="spin" /> : <CheckCircle size={17} />}
+              <span>{submitting ? 'Réservation en cours...' : 'Réserver & Continuer'}</span>
             </button>
           )}
         </div>

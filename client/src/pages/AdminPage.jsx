@@ -208,7 +208,7 @@ export default function AdminPage() {
         <div className="between responsive-stack-xs" style={{ marginBottom: '0.9rem' }}>
           <div>
             <h2 style={{ margin: 0 }}>Paiements, Commandes &amp; Statistiques des ventes</h2>
-            <p className="muted" style={{ margin: '0.2rem 0 0', fontSize: '0.86rem' }}>
+            <p className="page-subtitle" style={{ marginTop: '0.25rem' }}>
               Suivi des recettes Mobile Money et sur place, traçabilité des agents et références de transaction.
             </p>
           </div>

@@ -31,7 +31,8 @@ function AppShell() {
     <div className="app-shell">
       <Navbar />
       <main className={isFullAuthStage ? 'container container--full' : 'container'}>
-        <Routes>
+        <div key={location.pathname} className="page-transition">
+          <Routes>
           <Route path="/" element={<EventsListPage />} />
           <Route path="/events/:id" element={<EventDetailPage />} />
           <Route path="/checkout/:orderId" element={<CheckoutPage />} />
@@ -72,12 +73,14 @@ function AppShell() {
             }
           />
         </Routes>
+        </div>
       </main>
       <footer className="footer">
         <div className="footer-inner">
-          <span>
-            <strong style={{ color: '#FFFFFF' }}>FestivaX</strong> — Billetterie électronique &amp; gestion d’événements
-          </span>
+          <div className="footer-brand">
+            <strong style={{ color: '#FFFFFF' }}>Guinée-Event</strong>
+            <span>— Billetterie électronique, QR Code sécurisé &amp; gestion d’événements</span>
+          </div>
           <nav className="footer-links" aria-label="Pied de page">
             <Link to="/" className="footer-link">Événements</Link>
             <Link to="/tickets" className="footer-link">Mes billets</Link>
