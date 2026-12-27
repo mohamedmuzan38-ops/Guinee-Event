@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Mail,
   Lock,
@@ -79,14 +79,35 @@ const EMPTY_REGISTER_FORM = {
 };
 
 export default function AuthPage() {
-  const { user, login, register, logout, refreshUser } = useAuth();
+  const {
+    user,
+    login,
+    loginWithGoogleCredential,
+    exchangeGoogleCode,
+    register,
+    logout,
+    refreshUser,
+  } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryMode = searchParams.get('mode');
+  const googleCodeParam = searchParams.get('google_code');
+  const googleErrorParam = searchParams.get('google_error');
 
-  const [mode, setMode] = useState('login');
+  const [mode, setMode] = useState(() =>
+    queryMode === 'register' || queryMode === 'forgot' ? queryMode : 'login'
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [showDemoPicker, setShowDemoPicker] = useState(false);
+  const [googleProvider, setGoogleProvider] = useState({
+    enabled: false,
+    mode: 'unconfigured',
+    clientId: null,
+    oauthRedirectEnabled: false,
+  });
+  const [googleSetupNotice, setGoogleSetupNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [loginForm, setLoginForm] = useState(EMPTY_LOGIN_FORM);
   const [registerForm, setRegisterForm] = useState(EMPTY_REGISTER_FORM);
@@ -98,6 +119,16 @@ export default function AuthPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  const consumedGoogleCodeRef = useRef(null);
+  const googleBtnRef = useRef(null);
+
+  function navigateByRole(logged) {
+    if (logged?.role === 'organizer') navigate('/organizer');
+    else if (logged?.role === 'scanner') navigate('/scanner');
+    else if (logged?.role === 'admin') navigate('/admin');
+    else navigate('/');
+  }
 
   function clearFieldError(field) {
     setFieldErrors((prev) => {
@@ -118,6 +149,140 @@ export default function AuthPage() {
     setShowPassword(false);
     setShowNewPassword(false);
     setShowDemoPicker(false);
+    setGoogleSetupNotice(false);
+  }
+
+  useEffect(() => {
+    if (queryMode === 'register' || queryMode === 'forgot' || queryMode === 'login') {
+      setMode(queryMode);
+      setError('');
+      setMessage('');
+      setFieldErrors({});
+    }
+  }, [queryMode]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest('/api/auth/providers')
+      .then((data) => {
+        if (active && data?.google) {
+          setGoogleProvider(data.google);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (googleErrorParam) {
+      setError(googleErrorParam);
+      navigate('/auth', { replace: true });
+      return;
+    }
+    if (!googleCodeParam || consumedGoogleCodeRef.current === googleCodeParam) {
+      return;
+    }
+    consumedGoogleCodeRef.current = googleCodeParam;
+    setSubmitting(true);
+    setError('');
+    exchangeGoogleCode(googleCodeParam)
+      .then((logged) => {
+        clearAuthForms();
+        navigateByRole(logged);
+      })
+      .catch((err) => {
+        setError(err.message || 'Impossible de finaliser la connexion Google.');
+        navigate('/auth', { replace: true });
+      })
+      .finally(() => {
+        setSubmitting(false);
+      });
+  }, [googleCodeParam, googleErrorParam]);
+
+  useEffect(() => {
+    if (
+      user ||
+      mode !== 'login' ||
+      googleProvider.mode !== 'gis' ||
+      !googleProvider.clientId ||
+      !googleBtnRef.current
+    ) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const renderGisButton = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleBtnRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: googleProvider.clientId,
+        callback: async (response) => {
+          if (!response?.credential) return;
+          setError('');
+          setSubmitting(true);
+          try {
+            const logged = await loginWithGoogleCredential(response.credential);
+            clearAuthForms();
+            navigateByRole(logged);
+          } catch (err) {
+            setError(err.message || 'Échec de la connexion avec Google.');
+          } finally {
+            setSubmitting(false);
+          }
+        },
+      });
+      googleBtnRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        text: 'signin_with',
+        shape: 'rectangular',
+        locale: 'fr',
+        width: Math.min(260, Math.max(180, googleBtnRef.current.offsetWidth || 200)),
+      });
+    };
+
+    if (window.google?.accounts?.id) {
+      renderGisButton();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const existingScript = document.querySelector('script[data-google-gsi="true"]');
+    const script = existingScript || document.createElement('script');
+    if (!existingScript) {
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.dataset.googleGsi = 'true';
+      document.head.appendChild(script);
+    }
+    script.addEventListener('load', renderGisButton);
+
+    return () => {
+      cancelled = true;
+      script.removeEventListener('load', renderGisButton);
+    };
+  }, [user, mode, googleProvider.mode, googleProvider.clientId]);
+
+  function handleGoogleLoginClick() {
+    setError('');
+    if (googleProvider.oauthRedirectEnabled) {
+      setSubmitting(true);
+      window.location.assign(
+        `/api/auth/google?origin=${encodeURIComponent(window.location.origin)}`
+      );
+      return;
+    }
+    if (googleProvider.mode === 'gis' && window.google?.accounts?.id) {
+      window.google.accounts.id.prompt();
+      return;
+    }
+    setGoogleSetupNotice(true);
+    setShowDemoPicker((prev) => !prev);
   }
 
   useEffect(() => {
@@ -174,10 +339,7 @@ export default function AuthPage() {
     try {
       const logged = await login(identifier, loginForm.password);
       clearAuthForms();
-      if (logged.role === 'organizer') navigate('/organizer');
-      else if (logged.role === 'scanner') navigate('/scanner');
-      else if (logged.role === 'admin') navigate('/admin');
-      else navigate('/');
+      navigateByRole(logged);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -329,6 +491,11 @@ export default function AuthPage() {
     return (
       <div className="card" style={{ maxWidth: 560, margin: '1rem auto' }}>
         <h1 style={{ marginTop: 0 }}>Mon compte ({user.role})</h1>
+        {!user.phone && !message && (
+          <div className="alert alert-info">
+            Votre compte Google est connecté. Ajoutez votre numéro de téléphone guinéen ci-dessous pour recevoir vos billets par SMS/WhatsApp si nécessaire.
+          </div>
+        )}
         {error && <div className="alert alert-error">{error}</div>}
         {message && <div className="alert alert-success">{message}</div>}
         <form onSubmit={handleUpdateProfile}>
@@ -495,18 +662,27 @@ export default function AuthPage() {
                 <div className="fx-auth-divider">Ou se connecter avec</div>
 
                 <div className="fx-auth-social-row">
+                  {googleProvider.mode === 'gis' && googleProvider.clientId ? (
+                    <div ref={googleBtnRef} className="fx-auth-gis-slot" />
+                  ) : (
+                    <button
+                      type="button"
+                      className="fx-auth-social-btn"
+                      disabled={submitting}
+                      onClick={handleGoogleLoginClick}
+                    >
+                      <GoogleIcon />
+                      <span>Google</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="fx-auth-social-btn"
-                    onClick={() => setShowDemoPicker((prev) => !prev)}
-                  >
-                    <GoogleIcon />
-                    <span>Google</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="fx-auth-social-btn"
-                    onClick={() => setShowDemoPicker((prev) => !prev)}
+                    disabled={submitting}
+                    onClick={() => {
+                      setGoogleSetupNotice(false);
+                      setShowDemoPicker((prev) => !prev);
+                    }}
                   >
                     <FacebookIcon />
                     <span>Facebook</span>
@@ -516,7 +692,9 @@ export default function AuthPage() {
                 {showDemoPicker && (
                   <div className="fx-auth-demo-bar">
                     <div className="muted" style={{ fontSize: '0.77rem' }}>
-                      OAuth externe non configuré en local — accès rapide démo :
+                      {googleSetupNotice
+                        ? 'Google OAuth prêt côté serveur : ajoutez GOOGLE_CLIENT_ID (et GOOGLE_CLIENT_SECRET pour la redirection) dans server/.env. En attendant, accès rapide démo :'
+                        : 'OAuth externe non configuré en local — accès rapide démo :'}
                     </div>
                     <div className="fx-auth-demo-chips">
                       {DEMO_ACCOUNTS.map((d) => (

@@ -1,14 +1,192 @@
 import express from 'express';
 import { getDb, withTransaction } from '../db/database.js';
-import { generateId, generateShareToken, hashPassword, signJwt, verifyPassword } from '../utils/crypto.js';
+import { generateId, generateShareToken, hashPassword, signJwt, verifyJwt, verifyPassword } from '../utils/crypto.js';
 import { requireAuth, createRateLimiter } from '../middleware/auth.js';
 import { logAudit } from '../services/auditService.js';
 import { sendNotification } from '../services/notificationService.js';
+import {
+  exchangeGoogleCodeForUser,
+  getGoogleAuthConfig,
+  getPublicGoogleProviderInfo,
+  parseCookies,
+  resolveAppOrigin,
+  resolveOrProvisionGoogleUser,
+  verifyGoogleIdToken,
+} from '../services/googleAuthService.js';
 import { validateGuineaPhone } from '../utils/phone.js';
 import { compactPhone } from '../utils/ticketHelpers.js';
 
 const router = express.Router();
 const authLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
+
+router.get('/providers', (_req, res) => {
+  res.json({
+    google: getPublicGoogleProviderInfo(),
+  });
+});
+
+router.post('/google', authLimiter, async (req, res) => {
+  try {
+    const { credential } = req.body || {};
+    const profile = await verifyGoogleIdToken(credential);
+    const db = getDb();
+    const { user, created } = await resolveOrProvisionGoogleUser(db, {
+      ...profile,
+      ipAddress: req.ip,
+    });
+    const token = signJwt({ sub: user.id, role: user.role });
+    res.json({ token, user, created });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || 'Échec de la connexion Google.' });
+  }
+});
+
+router.get('/google', authLimiter, (req, res) => {
+  const cfg = getGoogleAuthConfig();
+  const appOrigin = resolveAppOrigin(req, String(req.query.origin || ''));
+  if (!cfg.clientId || !cfg.clientSecret) {
+    const msg = 'Connexion Google serveur non configurée (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET manquants).';
+    return res.redirect(`${appOrigin}/auth?google_error=${encodeURIComponent(msg)}`);
+  }
+
+  const redirectUri = cfg.redirectUri || `${appOrigin}/api/auth/google/callback`;
+  const csrfNonce = generateShareToken();
+  const state = signJwt(
+    {
+      typ: 'google_oauth_state',
+      appOrigin,
+      redirectUri,
+      csrfNonce,
+    },
+    300
+  );
+
+  res.cookie('ge_google_state', csrfNonce, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/api/auth/google',
+    maxAge: 300_000,
+    secure: Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https'),
+  });
+
+  const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  authUrl.searchParams.set('client_id', cfg.clientId);
+  authUrl.searchParams.set('redirect_uri', redirectUri);
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('scope', 'openid email profile');
+  authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('prompt', 'select_account');
+
+  return res.redirect(authUrl.toString());
+});
+
+router.get('/google/callback', authLimiter, async (req, res) => {
+  const rawState = String(req.query.state || '');
+  const statePayload = verifyJwt(rawState);
+  const appOrigin =
+    statePayload?.typ === 'google_oauth_state' && statePayload?.appOrigin
+      ? statePayload.appOrigin
+      : resolveAppOrigin(req, '');
+
+  const cookies = parseCookies(req.headers.cookie || '');
+  res.clearCookie('ge_google_state', { path: '/api/auth/google' });
+
+  const redirectError = (message) =>
+    res.redirect(`${appOrigin}/auth?google_error=${encodeURIComponent(message)}`);
+
+  if (req.query.error) {
+    return redirectError(
+      req.query.error === 'access_denied'
+        ? 'Connexion Google annulée.'
+        : 'Erreur renvoyée par Google lors de la connexion.'
+    );
+  }
+
+  if (
+    !statePayload ||
+    statePayload.typ !== 'google_oauth_state' ||
+    !cookies.ge_google_state ||
+    cookies.ge_google_state !== statePayload.csrfNonce
+  ) {
+    return redirectError('Session de connexion Google expirée ou invalide. Veuillez réessayer.');
+  }
+
+  if (!req.query.code) {
+    return redirectError('Code d’autorisation Google manquant.');
+  }
+
+  try {
+    const profile = await exchangeGoogleCodeForUser({
+      code: String(req.query.code),
+      redirectUri: statePayload.redirectUri,
+    });
+    const db = getDb();
+    const { user } = await resolveOrProvisionGoogleUser(db, {
+      ...profile,
+      ipAddress: req.ip,
+    });
+    const exchangeCode = signJwt(
+      {
+        typ: 'google_exchange',
+        sub: user.id,
+        jti: generateId('gex'),
+      },
+      120
+    );
+    return res.redirect(`${appOrigin}/auth?google_code=${encodeURIComponent(exchangeCode)}`);
+  } catch (err) {
+    return redirectError(err.message || 'Impossible de finaliser la connexion Google.');
+  }
+});
+
+router.post('/google/exchange', authLimiter, async (req, res) => {
+  const { code } = req.body || {};
+  const decoded = verifyJwt(String(code || ''));
+  if (!decoded || decoded.typ !== 'google_exchange' || !decoded.sub || !decoded.jti) {
+    return res.status(401).json({ error: 'Jeton de finalisation Google invalide ou expiré.' });
+  }
+
+  const db = getDb();
+  try {
+    const user = await withTransaction(db, async (tx) => {
+      const alreadyUsed = await tx.queryOne(
+        "SELECT id FROM audit_logs WHERE action = 'GOOGLE_CODE_EXCHANGED' AND target_id = $1 LIMIT 1",
+        [decoded.jti]
+      );
+      if (alreadyUsed) {
+        const err = new Error('Ce code de connexion Google a déjà été utilisé.');
+        err.status = 409;
+        throw err;
+      }
+
+      const found = await tx.queryOne(
+        'SELECT id, name, email, phone, role, status, email_verified FROM users WHERE id = $1',
+        [decoded.sub]
+      );
+      if (!found || found.status !== 'active') {
+        const err = new Error('Compte introuvable ou suspendu.');
+        err.status = 403;
+        throw err;
+      }
+
+      await logAudit(tx, {
+        actorId: found.id,
+        actorEmail: found.email,
+        action: 'GOOGLE_CODE_EXCHANGED',
+        targetType: 'google_exchange',
+        targetId: decoded.jti,
+        ipAddress: req.ip,
+      });
+
+      return found;
+    });
+
+    const token = signJwt({ sub: user.id, role: user.role });
+    return res.json({ token, user });
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message || 'Erreur lors de la connexion Google.' });
+  }
+});
 
 router.post('/register', authLimiter, async (req, res) => {
   const { name, email, phone = '', password, role = 'participant', organizationName, consentGdpr = true } = req.body || {};

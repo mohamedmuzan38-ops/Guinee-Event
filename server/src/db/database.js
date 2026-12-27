@@ -114,6 +114,15 @@ export async function initSchema({ force = false } = {}) {
     if (!force) {
       const existing = await client.query("SELECT to_regclass('users') AS tbl");
       if (existing.rows[0]?.tbl) {
+        const migCheck = await client.query(
+          "SELECT value FROM platform_settings WHERE key = 'schema_migration_version' LIMIT 1"
+        );
+        if (migCheck.rows[0]?.value === '2026_12_v2') {
+          await client.query('COMMIT');
+          schemaInitializedFor.add(schemaKey);
+          return;
+        }
+
         // Migration idempotente pour les bases existantes (attribution bénéficiaire & paiements)
         await client.query(`
           ALTER TABLE tickets ADD COLUMN IF NOT EXISTS attendee_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
@@ -158,6 +167,14 @@ export async function initSchema({ force = false } = {}) {
                 AND REPLACE(REPLACE(COALESCE(u.phone, ''), ' ', ''), '-', '') = REPLACE(REPLACE(t.attendee_phone, ' ', ''), '-', '')
               )
             );
+          ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'local';
+          ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users (google_sub) WHERE COALESCE(google_sub, '') <> '';
+
+          INSERT INTO platform_settings (key, value)
+          VALUES ('schema_migration_version', '2026_12_v2')
+          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
         `);
         await client.query('COMMIT');
         schemaInitializedFor.add(schemaKey);
@@ -175,6 +192,7 @@ export async function initSchema({ force = false } = {}) {
       ['default_language', 'fr'],
       ['onsite_payment_methods', 'Espèces, Orange Money, MTN Mobile Money'],
       ['email_confirmation_subject', 'Confirmation de votre inscription - {{event_title}}'],
+      ['schema_migration_version', '2026_12_v2'],
     ];
     for (const [k, v] of defaults) {
       await client.query(

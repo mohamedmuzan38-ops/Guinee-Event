@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
@@ -103,11 +104,67 @@ export async function createApp({ skipSeed = false, deferInitOnError = false } =
     res.status(404).json({ error: 'Route API introuvable.' });
   });
 
-  // Servir le build frontend en production Node classique (hors Vercel CDN)
+  // Servir le build frontend en production Node classique (hors Vercel CDN) avec compression gzip & cache
   const clientDist = path.resolve(__dirname, '..', '..', 'client', 'dist');
   if (!isServerless && fs.existsSync(clientDist)) {
-    app.use(express.static(clientDist));
+    const gzipCache = new Map();
+    const mimeByExt = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.json': 'application/json; charset=utf-8',
+    };
+
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+        return next();
+      }
+      const ext = path.extname(req.path).toLowerCase();
+      if (!mimeByExt[ext] || !String(req.headers['accept-encoding'] || '').includes('gzip')) {
+        return next();
+      }
+      const relPath = req.path.replace(/^\/+/, '');
+      const fullPath = path.resolve(clientDist, relPath);
+      if (!fullPath.startsWith(clientDist + path.sep) || !fs.existsSync(fullPath)) {
+        return next();
+      }
+      try {
+        const stat = fs.statSync(fullPath);
+        if (!stat.isFile()) return next();
+        const cacheKey = `${fullPath}:${stat.mtimeMs}`;
+        let gz = gzipCache.get(cacheKey);
+        if (!gz) {
+          gz = zlib.gzipSync(fs.readFileSync(fullPath), { level: 6 });
+          gzipCache.set(cacheKey, gz);
+        }
+        res.setHeader('Content-Type', mimeByExt[ext]);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (req.path.startsWith('/assets/chunk-')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+        }
+        return res.send(gz);
+      } catch {
+        return next();
+      }
+    });
+
+    app.use(
+      express.static(clientDist, {
+        maxAge: '1d',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get(/^(?!\/api).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(clientDist, 'index.html'));
     });
   }
@@ -147,7 +204,19 @@ const isDirectRun =
 
 if (isDirectRun) {
   const app = await createApp({ deferInitOnError: true });
-  app.listen(config.port, config.host, () => {
+  const server = app.listen(config.port, config.host, (err) => {
+    if (err) {
+      console.error(
+        `Impossible de démarrer Guinée-Event API sur http://${config.host}:${config.port} (${err.code || err.message})`
+      );
+      process.exit(1);
+    }
     console.log(`Guinée-Event API prête sur http://localhost:${config.port} (PostgreSQL)`);
+  });
+  server.on('error', (err) => {
+    console.error(
+      `Erreur serveur Guinée-Event sur http://${config.host}:${config.port} (${err.code || err.message})`
+    );
+    process.exit(1);
   });
 }

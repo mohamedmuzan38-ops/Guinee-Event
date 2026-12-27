@@ -254,6 +254,7 @@ export default function EventDetailPage() {
             src={event.banner_url}
             alt={event.title}
             className="event-detail-banner"
+            eager={true}
             onOpen={setActivePoster}
           />
         )}

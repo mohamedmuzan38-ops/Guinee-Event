@@ -13,10 +13,13 @@ fs.mkdirSync(assetsDir, { recursive: true });
 await esbuild.build({
   entryPoints: [path.join(__dirname, 'src', 'main.jsx')],
   bundle: true,
+  splitting: true,
   minify: true,
   sourcemap: false,
   format: 'esm',
-  outfile: path.join(assetsDir, 'app.js'),
+  outdir: assetsDir,
+  entryNames: 'app',
+  chunkNames: 'chunk-[hash]',
   loader: {
     '.js': 'jsx',
     '.jsx': 'jsx',

@@ -40,6 +40,26 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
+  async function loginWithGoogleCredential(credential) {
+    const data = await apiRequest('/api/auth/google', {
+      method: 'POST',
+      body: { credential },
+    });
+    setToken(data.token);
+    setUser(data.user);
+    return data.user;
+  }
+
+  async function exchangeGoogleCode(code) {
+    const data = await apiRequest('/api/auth/google/exchange', {
+      method: 'POST',
+      body: { code },
+    });
+    setToken(data.token);
+    setUser(data.user);
+    return data.user;
+  }
+
   async function register(payload) {
     const data = await apiRequest('/api/auth/register', {
       method: 'POST',
@@ -56,7 +76,18 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        login,
+        loginWithGoogleCredential,
+        exchangeGoogleCode,
+        register,
+        logout,
+        refreshUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

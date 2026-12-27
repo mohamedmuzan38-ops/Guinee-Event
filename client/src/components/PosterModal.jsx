@@ -70,7 +70,7 @@ export default function PosterModal({ src, title, onClose }) {
 /**
  * Bouton déclencheur accessible enveloppant une affiche d'événement cliquable.
  */
-export function ClickablePoster({ src, alt, className = '', imgStyle, showHint = true, onOpen }) {
+export function ClickablePoster({ src, alt, className = '', imgStyle, showHint = true, eager = false, onOpen }) {
   if (!src) return null;
 
   return (
@@ -81,7 +81,14 @@ export function ClickablePoster({ src, alt, className = '', imgStyle, showHint =
       title="Cliquer pour voir l’affiche en grand"
       onClick={() => onOpen?.({ src, title: alt })}
     >
-      <img src={src} alt={alt || 'Affiche de l’événement'} className="poster-trigger-img" style={imgStyle} />
+      <img
+        src={src}
+        alt={alt || 'Affiche de l’événement'}
+        className="poster-trigger-img"
+        style={imgStyle}
+        loading={eager ? 'eager' : 'lazy'}
+        decoding="async"
+      />
       {showHint && (
         <span className="poster-zoom-pill" aria-hidden="true">
           <ZoomIn size={13} />

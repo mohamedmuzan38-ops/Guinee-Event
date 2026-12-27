@@ -1,18 +1,57 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation, Link } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import Navbar from './components/Navbar.jsx';
+import Footer from './components/Footer.jsx';
 import EventsListPage from './pages/EventsListPage.jsx';
-import EventDetailPage from './pages/EventDetailPage.jsx';
-import CheckoutPage from './pages/CheckoutPage.jsx';
-import MyTicketsPage from './pages/MyTicketsPage.jsx';
-import MyOrdersPage from './pages/MyOrdersPage.jsx';
-import OrganizerDashboardPage from './pages/OrganizerDashboardPage.jsx';
-import ScannerPage from './pages/ScannerPage.jsx';
-import AgentCashierPage from './pages/AgentCashierPage.jsx';
-import AdminPage from './pages/AdminPage.jsx';
-import AuthPage from './pages/AuthPage.jsx';
-import PublicTicketPage from './pages/PublicTicketPage.jsx';
+
+const EventDetailPage = lazy(() => import('./pages/EventDetailPage.jsx'));
+const CheckoutPage = lazy(() => import('./pages/CheckoutPage.jsx'));
+const MyTicketsPage = lazy(() => import('./pages/MyTicketsPage.jsx'));
+const MyOrdersPage = lazy(() => import('./pages/MyOrdersPage.jsx'));
+const OrganizerDashboardPage = lazy(() => import('./pages/OrganizerDashboardPage.jsx'));
+const ScannerPage = lazy(() => import('./pages/ScannerPage.jsx'));
+const AgentCashierPage = lazy(() => import('./pages/AgentCashierPage.jsx'));
+const AdminPage = lazy(() => import('./pages/AdminPage.jsx'));
+const AuthPage = lazy(() => import('./pages/AuthPage.jsx'));
+const PublicTicketPage = lazy(() => import('./pages/PublicTicketPage.jsx'));
+const AboutPage = lazy(() => import('./pages/AboutPage.jsx'));
+const HelpCenterPage = lazy(() => import('./pages/HelpCenterPage.jsx'));
+const LegalInfoPage = lazy(() => import('./pages/LegalInfoPage.jsx'));
+
+function RouteLoader() {
+  return (
+    <div className="card" style={{ maxWidth: 680, margin: '1rem auto' }} aria-busy="true" aria-label="Chargement de la page">
+      <div className="skeleton-body" style={{ padding: 0 }}>
+        <div className="skeleton-shimmer skeleton-line" style={{ width: '42%', height: 24 }} />
+        <div className="skeleton-shimmer skeleton-line" style={{ width: '82%' }} />
+        <div className="skeleton-shimmer" style={{ width: '100%', height: 120 }} />
+      </div>
+    </div>
+  );
+}
+
+function ScrollManager() {
+  const { pathname, hash } = useLocation();
+
+  useEffect(() => {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (hash) {
+      const targetId = hash.slice(1);
+      const timer = setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+        }
+      }, 60);
+      return () => clearTimeout(timer);
+    }
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'instant' });
+    return undefined;
+  }, [pathname, hash]);
+
+  return null;
+}
 
 function ProtectedRoute({ roles, children }) {
   const { user, loading } = useAuth();
@@ -29,10 +68,12 @@ function AppShell() {
 
   return (
     <div className="app-shell">
+      <ScrollManager />
       <Navbar />
       <main className={isFullAuthStage ? 'container container--full' : 'container'}>
         <div key={location.pathname} className="page-transition">
-          <Routes>
+          <Suspense fallback={<RouteLoader />}>
+            <Routes>
           <Route path="/" element={<EventsListPage />} />
           <Route path="/events/:id" element={<EventDetailPage />} />
           <Route path="/checkout/:orderId" element={<CheckoutPage />} />
@@ -40,6 +81,9 @@ function AppShell() {
           <Route path="/orders" element={<MyOrdersPage />} />
           <Route path="/ticket/:shareToken" element={<PublicTicketPage />} />
           <Route path="/auth" element={<AuthPage />} />
+          <Route path="/a-propos" element={<AboutPage />} />
+          <Route path="/aide" element={<HelpCenterPage />} />
+          <Route path="/informations" element={<LegalInfoPage />} />
           <Route
             path="/organizer"
             element={
@@ -72,23 +116,11 @@ function AppShell() {
               </ProtectedRoute>
             }
           />
-        </Routes>
+            </Routes>
+          </Suspense>
         </div>
       </main>
-      <footer className="footer">
-        <div className="footer-inner">
-          <div className="footer-brand">
-            <strong style={{ color: '#FFFFFF' }}>Guinée-Event</strong>
-            <span>— Billetterie électronique, QR Code sécurisé &amp; gestion d’événements</span>
-          </div>
-          <nav className="footer-links" aria-label="Pied de page">
-            <Link to="/" className="footer-link">Événements</Link>
-            <Link to="/tickets" className="footer-link">Mes billets</Link>
-            {user && <Link to="/orders" className="footer-link">Mes commandes</Link>}
-            <Link to="/auth" className="footer-link">{user ? 'Mon compte' : 'Connexion / Inscription'}</Link>
-          </nav>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }

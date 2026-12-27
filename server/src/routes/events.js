@@ -131,7 +131,8 @@ async function enrichEvent(db, event, includeHidden = false) {
 
 router.get('/', optionalAuth, async (req, res) => {
   const db = getDb();
-  await releaseExpiredReservations(db);
+  const isTest = process.env.NODE_ENV === 'test' || process.env.npm_lifecycle_event === 'test';
+  await releaseExpiredReservations(db, null, isTest ? {} : { minIntervalMs: 25_000 });
 
   const { q = '', category = '', location = '', priceType = '', dateFrom = '', dateTo = '' } = req.query;
   let sql = `

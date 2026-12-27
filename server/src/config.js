@@ -16,6 +16,11 @@ export const config = {
   // Base de données principale : Supabase PostgreSQL
   databaseUrl: process.env.DATABASE_URL || '',
 
+  // Authentification Google OAuth 2.0 / Google Identity Services
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+  googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+  googleRedirectUri: (process.env.GOOGLE_REDIRECT_URI || '').trim(),
+
   jwtSecret: process.env.JWT_SECRET || 'evt-dev-jwt-secret-change-in-prod-9f8e7d6c',
   qrHmacSecret: process.env.QR_HMAC_SECRET || 'evt-dev-qr-hmac-secret-change-in-prod-1a2b3c4d',
   reservationTtlMinutes: Number(process.env.RESERVATION_TTL_MINUTES || 10),

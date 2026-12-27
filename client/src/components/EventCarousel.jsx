@@ -113,6 +113,7 @@ export default function EventCarousel({
     };
 
     measureScroll();
+    const lateMeasureTimer = setTimeout(measureScroll, 150);
     el.addEventListener('scroll', onScroll, { passive: true });
 
     let ro;
@@ -125,6 +126,7 @@ export default function EventCarousel({
 
     return () => {
       cancelAnimationFrame(rafId);
+      clearTimeout(lateMeasureTimer);
       el.removeEventListener('scroll', onScroll);
       ro?.disconnect();
       window.removeEventListener('resize', measureScroll);
@@ -135,9 +137,28 @@ export default function EventCarousel({
     (dir) => {
       const el = trackRef.current;
       if (!el) return;
-      const step = Math.max(260, el.clientWidth * 0.85);
-      el.scrollBy({
-        left: dir * step,
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+      if (maxScroll <= 12) return;
+
+      const trackRect = el.getBoundingClientRect();
+      const offsets = Array.from(el.querySelectorAll('.carousel-slide')).map((slide) =>
+        Math.min(
+          maxScroll,
+          Math.max(0, Math.round(slide.getBoundingClientRect().left - trackRect.left + el.scrollLeft))
+        )
+      );
+
+      let targetLeft = el.scrollLeft;
+      if (dir > 0) {
+        const nextOffset = offsets.find((off) => off > el.scrollLeft + 14);
+        targetLeft = nextOffset !== undefined ? nextOffset : maxScroll;
+      } else {
+        const prevOffsets = offsets.filter((off) => off < el.scrollLeft - 14);
+        targetLeft = prevOffsets.length > 0 ? prevOffsets[prevOffsets.length - 1] : 0;
+      }
+
+      el.scrollTo({
+        left: targetLeft,
         behavior: prefersReducedMotion ? 'auto' : 'smooth',
       });
     },
@@ -174,24 +195,28 @@ export default function EventCarousel({
     const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
     if (maxScroll <= 12) return;
 
-    if (el.scrollLeft >= maxScroll - 12) {
+    if (el.scrollLeft >= maxScroll - 14) {
       el.scrollTo({ left: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
       return;
     }
 
-    const firstSlide = el.querySelector('.carousel-slide');
-    const slideStep = firstSlide
-      ? firstSlide.getBoundingClientRect().width + 18
-      : Math.max(260, el.clientWidth * 0.45);
+    const trackRect = el.getBoundingClientRect();
+    const offsets = Array.from(el.querySelectorAll('.carousel-slide')).map((slide) =>
+      Math.min(
+        maxScroll,
+        Math.max(0, Math.round(slide.getBoundingClientRect().left - trackRect.left + el.scrollLeft))
+      )
+    );
+    const nextOffset = offsets.find((off) => off > el.scrollLeft + 14);
 
-    el.scrollBy({
-      left: slideStep,
+    el.scrollTo({
+      left: nextOffset !== undefined ? nextOffset : maxScroll,
       behavior: prefersReducedMotion ? 'auto' : 'smooth',
     });
   }, [prefersReducedMotion]);
 
   useEffect(() => {
-    if (!autoPlay || isPaused || prefersReducedMotion || pageCount <= 1) {
+    if (!autoPlay || isPaused || pageCount <= 1) {
       return undefined;
     }
     const timer = setInterval(() => {
@@ -199,7 +224,7 @@ export default function EventCarousel({
       advanceAutoSlide();
     }, autoPlayIntervalMs);
     return () => clearInterval(timer);
-  }, [autoPlay, isPaused, prefersReducedMotion, pageCount, autoPlayIntervalMs, advanceAutoSlide]);
+  }, [autoPlay, isPaused, pageCount, autoPlayIntervalMs, advanceAutoSlide]);
 
   const progressPercent = pageCount <= 1 ? 100 : Math.round(((activePage + 1) / pageCount) * 100);
 
@@ -269,8 +294,6 @@ export default function EventCarousel({
         <>
           <div
             className="carousel-viewport"
-            onMouseEnter={() => setIsPaused(true)}
-            onMouseLeave={() => setIsPaused(false)}
             onFocusCapture={() => setIsPaused(true)}
             onBlurCapture={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget)) {
@@ -310,6 +333,8 @@ export default function EventCarousel({
                     onOpenPoster={onOpenPoster}
                     index={idx}
                     reveal={isVisible}
+                    onMouseEnter={() => setIsPaused(true)}
+                    onMouseLeave={() => setIsPaused(false)}
                   />
                 </div>
               ))}
@@ -317,7 +342,11 @@ export default function EventCarousel({
           </div>
 
           {pageCount > 1 && (
-            <div className="carousel-footer">
+            <div
+              className="carousel-footer"
+              onMouseEnter={() => setIsPaused(true)}
+              onMouseLeave={() => setIsPaused(false)}
+            >
               <div className="carousel-progress-track" aria-hidden="true">
                 <div
                   className="carousel-progress-fill"

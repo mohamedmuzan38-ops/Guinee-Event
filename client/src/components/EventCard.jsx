@@ -7,7 +7,14 @@ import { ClickablePoster } from './PosterModal.jsx';
 /**
  * Carte d'événement réutilisable (grilles et carrousels horizontaux).
  */
-export default function EventCard({ event, onOpenPoster, index = 0, reveal = false }) {
+export default function EventCard({
+  event,
+  onOpenPoster,
+  index = 0,
+  reveal = false,
+  onMouseEnter,
+  onMouseLeave,
+}) {
   const isFree = event.min_price_cents === 0;
   const isSoldOut = Number(event.remaining_capacity) <= 0;
 
@@ -15,6 +22,8 @@ export default function EventCard({ event, onOpenPoster, index = 0, reveal = fal
     <article
       className={`event-card${reveal ? ' event-card--reveal' : ''}`}
       style={reveal ? { '--stagger-i': Math.min(index, 6) } : undefined}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
     >
       <div className="event-card-media">
         <div className="event-card-overlay-top">

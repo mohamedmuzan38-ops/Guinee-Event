@@ -13,8 +13,6 @@ import {
   AlertCircle,
   Loader2,
   Flame,
-  Sparkles,
-  Music,
   Clock,
   LayoutGrid,
 } from 'lucide-react';
@@ -23,14 +21,13 @@ import PosterModal from '../components/PosterModal.jsx';
 import EventCard from '../components/EventCard.jsx';
 import EventCarousel from '../components/EventCarousel.jsx';
 import { EXPLORE_CATEGORIES, EVENT_CATEGORIES } from '../utils/categories.js';
-import { buildCuratedEventSections, extractEventCity } from '../utils/eventSections.js';
+import { buildCuratedEventSections } from '../utils/eventSections.js';
 
 export default function EventsListPage() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState({ q: '', category: '', location: '', priceType: '' });
-  const [selectedCity, setSelectedCity] = useState('');
   const [activePoster, setActivePoster] = useState(null);
 
   const activeFilterCount = [
@@ -64,12 +61,6 @@ export default function EventsListPage() {
 
   const curated = useMemo(() => buildCuratedEventSections(events), [events]);
 
-  const cityEvents = useMemo(() => {
-    if (!selectedCity) return events;
-    const target = selectedCity.toLowerCase();
-    return events.filter((ev) => extractEventCity(ev).toLowerCase() === target);
-  }, [events, selectedCity]);
-
   function handleSearch(e) {
     e.preventDefault();
     loadEvents(filters);
@@ -78,7 +69,6 @@ export default function EventsListPage() {
   function handleReset() {
     const reset = { q: '', category: '', location: '', priceType: '' };
     setFilters(reset);
-    setSelectedCity('');
     loadEvents(reset);
   }
 
@@ -98,10 +88,7 @@ export default function EventsListPage() {
               <span className="hero-eyebrow-dot" aria-hidden="true" />
               <span>Billetterie officielle • Guinée-Event</span>
             </div>
-            <h1>
-              Découvrez les événements et réservez en{' '}
-              <span className="typo-decorative">moins de 2 minutes</span>
-            </h1>
+            <h1>Choisissez votre événement, nous gardons votre place</h1>
             <p className="hero-subtitle">
               Billetterie instantanée, QR code sécurisé et contrôle d’accès rapide à l’entrée.
             </p>
@@ -125,6 +112,7 @@ export default function EventsListPage() {
               src="/logo-guineevent.jpg"
               alt="Guinée-Event — Vivez vos événements autrement !"
               className="hero-logo-img"
+              decoding="async"
             />
           </div>
         </div>
@@ -232,7 +220,7 @@ export default function EventsListPage() {
         </div>
       </form>
 
-      <section className="category-explore-section" aria-label="Explorer par catégorie">
+      <section id="categories" className="category-explore-section" aria-label="Explorer par catégorie">
         <div className="category-explore-head">
           <h2 style={{ margin: 0 }}>Explorer par catégorie</h2>
           {filters.category && (
@@ -306,7 +294,7 @@ export default function EventsListPage() {
           </div>
         </div>
       ) : events.length === 0 ? (
-        <div className="card empty-state-card">
+        <div id="events" className="card empty-state-card">
           <div className="empty-state-icon" aria-hidden="true">
             <Calendar size={26} />
           </div>
@@ -324,7 +312,7 @@ export default function EventsListPage() {
           )}
         </div>
       ) : activeFilterCount > 0 ? (
-        <section aria-label="Résultats de recherche">
+        <section id="events" aria-label="Résultats de recherche">
           <div className="events-section-head">
             <h2 style={{ margin: 0 }}>Résultats de votre recherche</h2>
             <span className="events-count-pill">
@@ -345,33 +333,14 @@ export default function EventsListPage() {
           </div>
         </section>
       ) : (
-        <div className="home-carousels-stack">
+        <div id="events" className="home-carousels-stack">
           <EventCarousel
             title="Événements populaires"
             subtitle="Les rendez-vous les plus demandés par la communauté Guinée-Event."
             icon={Flame}
             events={curated.popular}
             onOpenPoster={setActivePoster}
-            autoPlayIntervalMs={4000}
-          />
-
-          <EventCarousel
-            title="Événements recommandés"
-            subtitle="Une sélection diversifiée selon les disponibilités actuelles."
-            icon={Sparkles}
-            events={curated.recommended}
-            onOpenPoster={setActivePoster}
-            autoPlayIntervalMs={4600}
-          />
-
-          <EventCarousel
-            title="Concerts et festivals"
-            subtitle="Scènes musicales, spectacles et soirées à ne pas manquer."
-            icon={Music}
-            events={curated.concerts}
-            onOpenPoster={setActivePoster}
-            autoPlayIntervalMs={5200}
-            emptyMessage="Aucun concert, spectacle ou soirée publié pour le moment."
+            autoPlayIntervalMs={3200}
           />
 
           <EventCarousel
@@ -380,71 +349,19 @@ export default function EventsListPage() {
             icon={Clock}
             events={curated.upcoming}
             onOpenPoster={setActivePoster}
-            autoPlayIntervalMs={4800}
+            autoPlayIntervalMs={3600}
           />
 
-          <EventCarousel
-            title="Événements par ville"
-            subtitle="Explorez facilement les sorties dans votre ville."
-            icon={MapPin}
-            events={cityEvents}
-            onOpenPoster={setActivePoster}
-            autoPlayIntervalMs={5400}
-            emptyMessage={
-              selectedCity
-                ? `Aucun événement publié trouvé pour « ${selectedCity} ».`
-                : 'Aucune ville disponible.'
-            }
-            headerExtra={
-              curated.cities.length > 0 && (
-                <div className="city-filter-pills" role="group" aria-label="Filtrer par ville">
-                  <button
-                    type="button"
-                    className={`city-pill${selectedCity === '' ? ' is-active' : ''}`}
-                    onClick={() => setSelectedCity('')}
-                  >
-                    Toutes ({events.length})
-                  </button>
-                  {curated.cities.map((city) => (
-                    <button
-                      key={city}
-                      type="button"
-                      className={`city-pill${selectedCity === city ? ' is-active' : ''}`}
-                      onClick={() => setSelectedCity(selectedCity === city ? '' : city)}
-                    >
-                      {city}
-                    </button>
-                  ))}
-                </div>
-              )
-            }
-          />
-
-          <section aria-label="Tous les événements" className="all-events-grid-section">
-            <div className="events-section-head">
-              <div className="carousel-title-row">
-                <span className="carousel-title-icon" aria-hidden="true">
-                  <LayoutGrid size={18} />
-                </span>
-                <h2 style={{ margin: 0 }}>Tous les événements</h2>
-                <span className="events-count-pill">
-                  {events.length} événement{events.length > 1 ? 's' : ''}
-                </span>
-              </div>
-            </div>
-
-            <div className="events-grid">
-              {events.map((ev, idx) => (
-                <EventCard
-                  key={ev.id}
-                  event={ev}
-                  onOpenPoster={setActivePoster}
-                  index={idx}
-                  reveal={true}
-                />
-              ))}
-            </div>
-          </section>
+          <div className="all-events-grid-section">
+            <EventCarousel
+              title="Tous les événements"
+              subtitle="L’ensemble du catalogue Guinée-Event en défilement continu."
+              icon={LayoutGrid}
+              events={events}
+              onOpenPoster={setActivePoster}
+              autoPlayIntervalMs={3400}
+            />
+          </div>
         </div>
       )}
 

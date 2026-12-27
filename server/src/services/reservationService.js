@@ -5,6 +5,7 @@ import { sendNotification } from './notificationService.js';
 import { logAudit } from './auditService.js';
 
 const lockTailBySchema = new Map();
+const lastSweepAtBySchema = new Map();
 
 /**
  * Calcule l'échéance d'une réservation en attente de paiement sur place,
@@ -32,6 +33,42 @@ async function runExpirationSweep(db, eventId = null) {
     ? Number(config.pendingPaymentExpirationHours)
     : 24;
   const pendingCutoffIso = new Date(nowMs - pendingHours * 3600_000).toISOString();
+
+  // Pré-vérification rapide en lecture seule pour éviter BEGIN/COMMIT inutile si rien n'est expiré
+  const checkParams = [nowIso, pendingCutoffIso];
+  let checkEventClause = '';
+  if (eventId) {
+    checkParams.push(eventId);
+    checkEventClause = ` AND o.event_id = $${checkParams.length}`;
+  }
+  const hasExpired = await db.queryOne(
+    `
+      SELECT 1 AS hit
+      FROM orders o
+      JOIN events e ON e.id = o.event_id
+      WHERE (
+        (
+          o.status = 'reserved'
+          AND (
+            (o.reserved_until IS NOT NULL AND o.reserved_until < $1)
+            OR (e.end_at IS NOT NULL AND e.end_at < $1)
+          )
+        )
+        OR (
+          o.status = 'pending_payment'
+          AND (
+            (o.reserved_until IS NOT NULL AND o.reserved_until < $1)
+            OR COALESCE(o.updated_at, o.created_at) < $2
+            OR (e.end_at IS NOT NULL AND e.end_at < $1)
+          )
+        )
+      )
+      ${checkEventClause}
+      LIMIT 1
+    `,
+    checkParams
+  );
+  if (!hasExpired) return 0;
 
   return withTransaction(db, async (tx) => {
     const params = [nowIso, pendingCutoffIso];
@@ -124,8 +161,14 @@ async function runExpirationSweep(db, eventId = null) {
  * Libère les réservations temporaires et les commandes sur place expirées,
  * en empêchant les exécutions simultanées sur le même schéma.
  */
-export async function releaseExpiredReservations(db, eventId = null) {
+export async function releaseExpiredReservations(db, eventId = null, { minIntervalMs = 0 } = {}) {
   const schemaKey = getActiveSchema();
+  if (minIntervalMs > 0 && !eventId) {
+    const lastAt = lastSweepAtBySchema.get(schemaKey) || 0;
+    if (Date.now() - lastAt < minIntervalMs) {
+      return 0;
+    }
+  }
   const prev = lockTailBySchema.get(schemaKey) || Promise.resolve();
   let released = 0;
 
@@ -133,6 +176,9 @@ export async function releaseExpiredReservations(db, eventId = null) {
     .catch(() => {})
     .then(async () => {
       released = await runExpirationSweep(db, eventId);
+      if (!eventId) {
+        lastSweepAtBySchema.set(schemaKey, Date.now());
+      }
     });
 
   lockTailBySchema.set(schemaKey, next);

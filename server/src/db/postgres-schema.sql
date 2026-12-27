@@ -7,7 +7,9 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   phone TEXT,
-  password_hash TEXT NOT NULL,
+  password_hash TEXT,
+  auth_provider TEXT NOT NULL DEFAULT 'local',
+  google_sub TEXT,
   role TEXT NOT NULL DEFAULT 'participant',
   status TEXT NOT NULL DEFAULT 'active',
   email_verified INTEGER NOT NULL DEFAULT 1,
@@ -17,6 +19,10 @@ CREATE TABLE IF NOT EXISTS users (
   consent_gdpr INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub
+  ON users (google_sub)
+  WHERE COALESCE(google_sub, '') <> '';
 
 CREATE TABLE IF NOT EXISTS organizations (
   id TEXT PRIMARY KEY,

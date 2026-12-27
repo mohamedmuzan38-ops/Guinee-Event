@@ -50,6 +50,7 @@ export default function Navbar() {
               src="/logo-guineevent.jpg"
               alt="Logo Guinée-Event"
               className="brand-logo-img"
+              decoding="async"
             />
             <span className="brand-wordmark">
               Guinée-<span className="brand-wordmark-accent">Event</span>
