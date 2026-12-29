@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, ShieldCheck, Globe } from 'lucide-react';
-import { useAuth } from '../context/AuthContext.jsx';
 
 const CONFIGURED_SOCIALS = [
   import.meta.env.VITE_SOCIAL_FACEBOOK && {
@@ -27,7 +26,6 @@ const CONFIGURED_SOCIALS = [
 ].filter(Boolean);
 
 export default function Footer() {
-  const { user } = useAuth();
   const footerRef = useRef(null);
   const [visible, setVisible] = useState(false);
 
@@ -56,8 +54,6 @@ export default function Footer() {
   }, []);
 
   const currentYear = new Date().getFullYear();
-  const organizerHref =
-    user && ['organizer', 'admin'].includes(user.role) ? '/organizer' : '/auth?mode=register';
 
   return (
     <footer ref={footerRef} className={`footer${visible ? ' footer--visible' : ''}`}>
@@ -111,12 +107,6 @@ export default function Footer() {
           <div className="footer-col">
             <h3 className="footer-col-title">Navigation</h3>
             <ul className="footer-nav-list">
-              <li>
-                <Link to="/" className="footer-nav-link">
-                  <ChevronRight size={14} />
-                  <span>Accueil</span>
-                </Link>
-              </li>
               <li>
                 <Link to="/#events" className="footer-nav-link">
                   <ChevronRight size={14} />
@@ -201,12 +191,6 @@ export default function Footer() {
                 <Link to="/informations#remboursement" className="footer-nav-link">
                   <ChevronRight size={14} />
                   <span>Politique de remboursement</span>
-                </Link>
-              </li>
-              <li>
-                <Link to={organizerHref} className="footer-nav-link">
-                  <ChevronRight size={14} />
-                  <span>Devenir organisateur</span>
                 </Link>
               </li>
             </ul>

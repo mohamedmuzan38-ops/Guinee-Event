@@ -1,8 +1,6 @@
 export const EXPLORE_CATEGORIES = [
   'Spectacle',
   'Formation',
-  'Cinéma',
-  'Gastronomie',
   'Loisir',
   'Concert',
   'Business',
@@ -14,8 +12,6 @@ export const EXPLORE_CATEGORIES = [
 export const EVENT_CATEGORIES = [
   'Spectacle',
   'Formation',
-  'Cinéma',
-  'Gastronomie',
   'Loisir',
   'Concert',
   'Business',
