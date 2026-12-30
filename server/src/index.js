@@ -17,6 +17,7 @@ import scanRoutes from './routes/scan.js';
 import dashboardRoutes from './routes/dashboard.js';
 import adminRoutes from './routes/admin.js';
 import paymentsRoutes from './routes/payments.js';
+import notificationsRoutes from './routes/notifications.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,6 +55,7 @@ export async function createApp({ skipSeed = false, deferInitOnError = false } =
   }
 
   const app = express();
+  app.set('trust proxy', 1);
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: false }));
   app.use(cors({ origin: config.clientOrigin }));
   app.use(
@@ -99,6 +101,7 @@ export async function createApp({ skipSeed = false, deferInitOnError = false } =
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/payments', paymentsRoutes);
+  app.use('/api/notifications', notificationsRoutes);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Route API introuvable.' });

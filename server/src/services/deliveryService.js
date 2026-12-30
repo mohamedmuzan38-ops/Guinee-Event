@@ -26,6 +26,14 @@ export function resolvePublicOrigin(req = null) {
   if (configured && !isConfiguredLocal) {
     return configured;
   }
+  if (cleanReqOrigin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanReqOrigin)) {
+    return cleanReqOrigin;
+  }
+  const forwardedHost = String(req?.get?.('x-forwarded-host') || req?.get?.('host') || '').split(',')[0].trim();
+  if (forwardedHost && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost)) {
+    const proto = String(req?.get?.('x-forwarded-proto') || req?.protocol || 'https').split(',')[0].trim();
+    return `${proto}://${forwardedHost}`;
+  }
   if (cleanReqOrigin) {
     return cleanReqOrigin;
   }

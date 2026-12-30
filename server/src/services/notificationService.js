@@ -1,27 +1,62 @@
 import { generateId } from '../utils/crypto.js';
 import { sendRealEmail, sendRealSms, sendRealWhatsapp } from './deliveryService.js';
+import { scheduleAfterResponse } from '../utils/serverless.js';
 
 export async function sendNotification(
   db,
-  { eventId = null, userId = null, recipientEmail, channel = 'email', type, subject, body, dispatchExternal = true }
+  {
+    eventId = null,
+    userId = null,
+    ticketId = null,
+    recipientEmail = '',
+    channel = 'email',
+    type,
+    subject,
+    body,
+    dispatchExternal = true,
+  }
 ) {
   const id = generateId('ntf');
-  await db.execute(
-    `
-      INSERT INTO notifications (id, event_id, user_id, recipient_email, channel, type, subject, body, status)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'sent')
-    `,
-    [id, eventId, userId, recipientEmail, channel, type, subject, body]
-  );
+  const safeRecipient = String(recipientEmail || '').trim();
+  const isScanOnce = type === 'ticket_scanned' && Boolean(ticketId);
+
+  const insertSql = isScanOnce
+    ? `
+        INSERT INTO notifications (id, event_id, user_id, ticket_id, recipient_email, channel, type, subject, body, status)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'sent')
+        ON CONFLICT (ticket_id, type) WHERE type = 'ticket_scanned' AND ticket_id IS NOT NULL DO NOTHING
+        RETURNING id
+      `
+    : `
+        INSERT INTO notifications (id, event_id, user_id, ticket_id, recipient_email, channel, type, subject, body, status)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'sent')
+        RETURNING id
+      `;
+
+  const res = await db.execute(insertSql, [
+    id,
+    eventId,
+    userId,
+    ticketId,
+    safeRecipient,
+    channel,
+    type,
+    subject,
+    body,
+  ]);
+
+  if (isScanOnce && res.rowCount === 0) {
+    return null;
+  }
 
   // Évite d'appeler un fournisseur externe depuis l'intérieur d'une transaction SQL non encore validée
   if (dispatchExternal && !db?._isTx && process.env.NODE_ENV !== 'test') {
-    if (channel === 'email' && String(recipientEmail || '').includes('@')) {
-      void sendRealEmail({ to: recipientEmail, subject, text: body }).catch(() => {});
-    } else if (channel === 'sms' && recipientEmail) {
-      void sendRealSms({ to: recipientEmail, message: body }).catch(() => {});
-    } else if (channel === 'whatsapp' && recipientEmail) {
-      void sendRealWhatsapp({ to: recipientEmail, message: body }).catch(() => {});
+    if (channel === 'email' && safeRecipient.includes('@')) {
+      scheduleAfterResponse(() => sendRealEmail({ to: safeRecipient, subject, text: body }));
+    } else if (channel === 'sms' && safeRecipient) {
+      scheduleAfterResponse(() => sendRealSms({ to: safeRecipient, message: body }));
+    } else if (channel === 'whatsapp' && safeRecipient) {
+      scheduleAfterResponse(() => sendRealWhatsapp({ to: safeRecipient, message: body }));
     }
   }
 

@@ -117,7 +117,7 @@ export async function initSchema({ force = false } = {}) {
         const migCheck = await client.query(
           "SELECT value FROM platform_settings WHERE key = 'schema_migration_version' LIMIT 1"
         );
-        if (migCheck.rows[0]?.value === '2026_12_v2') {
+        if (migCheck.rows[0]?.value === '2026_12_v3') {
           await client.query('COMMIT');
           schemaInitializedFor.add(schemaKey);
           return;
@@ -172,8 +172,15 @@ export async function initSchema({ force = false } = {}) {
           ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
           CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users (google_sub) WHERE COALESCE(google_sub, '') <> '';
 
+          ALTER TABLE notifications ADD COLUMN IF NOT EXISTS ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL;
+          ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ;
+          CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications (user_id, created_at DESC);
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_scan_once
+            ON notifications (ticket_id, type)
+            WHERE type = 'ticket_scanned' AND ticket_id IS NOT NULL;
+
           INSERT INTO platform_settings (key, value)
-          VALUES ('schema_migration_version', '2026_12_v2')
+          VALUES ('schema_migration_version', '2026_12_v3')
           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
         `);
         await client.query('COMMIT');
@@ -192,7 +199,7 @@ export async function initSchema({ force = false } = {}) {
       ['default_language', 'fr'],
       ['onsite_payment_methods', 'Espèces, Orange Money, MTN Mobile Money'],
       ['email_confirmation_subject', 'Confirmation de votre inscription - {{event_title}}'],
-      ['schema_migration_version', '2026_12_v2'],
+      ['schema_migration_version', '2026_12_v3'],
     ];
     for (const [k, v] of defaults) {
       await client.query(

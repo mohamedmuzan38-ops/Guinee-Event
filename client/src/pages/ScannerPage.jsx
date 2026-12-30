@@ -87,14 +87,29 @@ export default function ScannerPage() {
       }
       const ticket = bundle.tickets.find((t) => t.qr_token === token.trim());
       if (!ticket) {
-        setScanFeedback({ result: 'invalid', message: 'Hors ligne : QR code inconnu pour cet événement.' });
+        setScanFeedback({
+          result: 'invalid',
+          message: 'Hors ligne : QR code invalide ou billet pour un autre événement.',
+        });
         playTone('error');
         return;
       }
       if (ticket.status !== 'valid') {
+        const firstHour = ticket.scanned_at
+          ? new Date(ticket.scanned_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+          : '';
+        const reason =
+          ticket.status === 'used'
+            ? `Hors ligne : premier scan effectué${firstHour ? ` à ${firstHour}` : ''}.`
+            : ticket.status === 'refunded'
+              ? 'Hors ligne : billet annulé (remboursé).'
+              : ticket.status === 'expired'
+                ? 'Hors ligne : billet annulé (expiré).'
+                : 'Hors ligne : billet annulé ou invalidé.';
         setScanFeedback({
           result: ticket.status === 'used' ? 'already_used' : 'cancelled',
-          message: `Hors ligne : billet ${ticket.status === 'used' ? 'déjà utilisé' : 'annulé'}.`,
+          firstScannedAt: ticket.scanned_at,
+          message: reason,
           ticket,
         });
         playTone('error');
@@ -113,7 +128,12 @@ export default function ScannerPage() {
       });
       localStorage.setItem(`evt_offline_scans_${selectedEventId}`, JSON.stringify(queue));
       setOfflineQueueCount(queue.length);
-      setScanFeedback({ result: 'valid', message: 'Hors ligne : Billet valide ! Enregistré localement.', ticket });
+      setScanFeedback({
+        result: 'valid',
+        scannedAt: ticket.scanned_at,
+        message: 'Hors ligne : billet valide — enregistré localement.',
+        ticket,
+      });
       playTone('valid');
       return;
     }
@@ -271,10 +291,10 @@ export default function ScannerPage() {
           </div>
           <div className="price-important" style={{ color: '#ffffff' }}>
             {scanFeedback.result === 'valid'
-              ? 'ENTRÉE AUTORISÉE'
+              ? 'Accès autorisé'
               : scanFeedback.result === 'already_used'
-                ? 'DÉJÀ UTILISÉ'
-                : 'ENTRÉE REFUSÉE'}
+                ? 'Billet déjà utilisé'
+                : 'Billet invalide'}
           </div>
           <p style={{ margin: '0.3rem 0' }}>{scanFeedback.message}</p>
           {scanFeedback.ticket && (

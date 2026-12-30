@@ -1,4 +1,4 @@
-# FestivaX — Application de gestion d’événements, inscriptions & tickets QR
+# Guinée-Event — Application de gestion d’événements, inscriptions & tickets QR
 
 Implémentation complète (v1) basée sur le [cahier des charges](docs/cahier-des-charges.md).
 
@@ -13,12 +13,29 @@ Implémentation complète (v1) basée sur le [cahier des charges](docs/cahier-de
 ## Démarrage rapide
 
 ```powershell
+# Mode développement complet (API + Vite en une seule commande)
+npm.cmd run dev
+```
+
+Ou séparément :
+
+```powershell
 # 1. Construire le frontend (génère client/dist)
 npm.cmd --prefix client run build
 
 # 2. Démarrer le serveur (API + Frontend sur http://localhost:4000)
 npm.cmd --prefix server start
 ```
+
+## Déploiement Vercel (projet `festiva-x`)
+
+Dans **Vercel → Project Settings → Environment Variables**, configurez :
+- `DATABASE_URL` (PostgreSQL Supabase)
+- `JWT_SECRET` et `QR_HMAC_SECRET` (secrets longs uniques de production)
+- `PUBLIC_APP_URL` et `CLIENT_ORIGIN` (`https://<votre-domaine>.vercel.app`)
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`
+- `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` *(sans `GOOGLE_REDIRECT_URI` localhost)*
+- `PENDING_PAYMENT_EXPIRATION_HOURS=24`
 
 ## Tests automatisés
 

@@ -2,12 +2,112 @@ import express from 'express';
 import { getDb, withTransaction } from '../db/database.js';
 import { generateId, verifyQrToken } from '../utils/crypto.js';
 import { getEventAccess, requireAuth } from '../middleware/auth.js';
+import { sendNotification } from '../services/notificationService.js';
+import { scheduleAfterResponse } from '../utils/serverless.js';
 
 const router = express.Router();
 
+const pendingScanNotifications = new Set();
+let customScanNotifier = null;
+
+export function setScanNotifierForTest(fn) {
+  customScanNotifier = typeof fn === 'function' ? fn : null;
+}
+
+export async function waitForPendingScanNotifications() {
+  while (pendingScanNotifications.size > 0) {
+    await Promise.allSettled([...pendingScanNotifications]);
+  }
+}
+
+export function formatScanHour(iso) {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Africa/Conakry',
+    }).format(new Date(iso));
+  } catch {
+    return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  }
+}
+
+function formatScanDateTime(iso) {
+  try {
+    return new Intl.DateTimeFormat('fr-FR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: 'Africa/Conakry',
+    }).format(new Date(iso));
+  } catch {
+    return new Date(iso).toLocaleString('fr-FR');
+  }
+}
+
+export function buildBuyerScanNotificationMessage(eventTitle, scannedAtIso) {
+  const hour = formatScanHour(scannedAtIso);
+  return `Votre billet pour ${eventTitle} a été validé à ${hour}. Si ce n'est pas vous, contactez l'organisateur.`;
+}
+
+async function notifyBuyerOnFirstScan(db, ticket, scannedAtIso) {
+  if (!ticket) return null;
+  const targetUserId = ticket.buyer_user_id || ticket.attendee_user_id || null;
+  const buyerEmail = String(ticket.buyer_email || '').trim();
+  if (!targetUserId && !buyerEmail) {
+    return null;
+  }
+
+  const body = buildBuyerScanNotificationMessage(ticket.event_title, scannedAtIso);
+  const channel = buyerEmail.includes('@') ? 'email' : 'in_app';
+
+  return sendNotification(db, {
+    eventId: ticket.event_id,
+    userId: targetUserId,
+    ticketId: ticket.id,
+    recipientEmail: buyerEmail || ticket.attendee_email || 'notification@guineevent.local',
+    channel,
+    type: 'ticket_scanned',
+    subject: `Billet validé à l'entrée — ${ticket.event_title}`,
+    body,
+  });
+}
+
+function triggerBuyerScanNotification(db, ticket, scannedAtIso) {
+  if (!ticket) return;
+  const run = async () => {
+    if (customScanNotifier) {
+      await customScanNotifier(db, ticket, scannedAtIso);
+      return;
+    }
+    await notifyBuyerOnFirstScan(db, ticket, scannedAtIso);
+  };
+
+  const task = Promise.resolve()
+    .then(run)
+    .catch((err) => {
+      if (process.env.NODE_ENV !== 'test') {
+        console.warn('[Guinée-Event Scan Notification]', err?.message || err);
+      }
+    })
+    .finally(() => {
+      pendingScanNotifications.delete(task);
+    });
+
+  pendingScanNotifications.add(task);
+  scheduleAfterResponse(task);
+}
+
 async function performAtomicScan(
   db,
-  { eventId, qrToken, agentId, entryPoint = 'Entrée Principale', offlineSync = false, clientScanId = null, scannedAtOverride = null }
+  {
+    eventId,
+    qrToken,
+    agentId,
+    entryPoint = 'Entrée Principale',
+    offlineSync = false,
+    clientScanId = null,
+    scannedAtOverride = null,
+  }
 ) {
   const nowIso = scannedAtOverride || new Date().toISOString();
   const offlineFlag = offlineSync ? 1 : 0;
@@ -27,11 +127,14 @@ async function performAtomicScan(
 
     const ticket = await tx.queryOne(
       `
-        SELECT t.*, tt.name AS ticket_type_name, e.title AS event_title
+        SELECT t.*, tt.name AS ticket_type_name, e.title AS event_title,
+          o.user_id AS buyer_user_id, o.buyer_email, o.buyer_name, o.status AS order_status
         FROM tickets t
         JOIN ticket_types tt ON tt.id = t.ticket_type_id
         JOIN events e ON e.id = t.event_id
+        JOIN orders o ON o.id = t.order_id
         WHERE t.id = $1 AND t.qr_token = $2
+        FOR UPDATE OF t
       `,
       [verified.ticketId, qrToken.trim()]
     );
@@ -57,7 +160,7 @@ async function performAtomicScan(
       );
       return {
         result: 'wrong_event',
-        message: `Mauvais événement : ce billet est pour "${ticket.event_title}".`,
+        message: `Autre événement : ce billet est valable pour "${ticket.event_title}".`,
         ticket,
       };
     }
@@ -70,14 +173,24 @@ async function performAtomicScan(
         `,
         [generateId('scn'), ticket.id, eventId, agentId, entryPoint, offlineFlag, clientScanId, nowIso]
       );
+      const reason =
+        ticket.status === 'refunded'
+          ? 'Billet annulé (remboursé).'
+          : ticket.status === 'expired'
+            ? 'Billet annulé (réservation expirée).'
+            : 'Billet annulé ou invalidé.';
       return {
         result: 'cancelled',
-        message: `Billet ${ticket.status === 'refunded' ? 'remboursé' : 'annulé / invalidé'}. Entrée refusée.`,
+        message: reason,
         ticket,
       };
     }
 
-    if (ticket.status === 'pending' || ticket.status === 'reserved') {
+    if (
+      ticket.status === 'pending' ||
+      ticket.status === 'reserved' ||
+      ['pending_payment', 'reserved', 'payment_processing'].includes(ticket.order_status)
+    ) {
       await tx.execute(
         `
           INSERT INTO scans (id, ticket_id, event_id, agent_id, entry_point, result, offline_sync, client_scan_id, scanned_at)
@@ -87,7 +200,7 @@ async function performAtomicScan(
       );
       return {
         result: 'invalid',
-        message: 'Billet non activé (paiement ou validation en attente).',
+        message: 'Billet non payé (paiement ou validation en attente).',
         ticket,
       };
     }
@@ -100,9 +213,11 @@ async function performAtomicScan(
         `,
         [generateId('scn'), ticket.id, eventId, agentId, entryPoint, offlineFlag, clientScanId, nowIso]
       );
+      const firstAt = ticket.scanned_at || nowIso;
       return {
         result: 'already_used',
-        message: `Déjà scanné le ${new Date(ticket.scanned_at).toLocaleString('fr-FR')} (${ticket.entry_point || 'Entrée'}).`,
+        firstScannedAt: firstAt,
+        message: `Premier scan effectué à ${formatScanHour(firstAt)} (${formatScanDateTime(firstAt)} · ${ticket.entry_point || 'Entrée'}).`,
         ticket,
       };
     }
@@ -118,6 +233,17 @@ async function performAtomicScan(
     );
 
     if (updateInfo.rowCount !== 1) {
+      const latestTicket = await tx.queryOne(
+        `
+          SELECT t.*, tt.name AS ticket_type_name, e.title AS event_title
+          FROM tickets t
+          JOIN ticket_types tt ON tt.id = t.ticket_type_id
+          JOIN events e ON e.id = t.event_id
+          WHERE t.id = $1
+        `,
+        [ticket.id]
+      );
+      const firstAt = latestTicket?.scanned_at || ticket.scanned_at || nowIso;
       await tx.execute(
         `
           INSERT INTO scans (id, ticket_id, event_id, agent_id, entry_point, result, offline_sync, client_scan_id, scanned_at)
@@ -127,8 +253,9 @@ async function performAtomicScan(
       );
       return {
         result: 'already_used',
-        message: 'Conflit détecté : ticket déjà validé.',
-        ticket,
+        firstScannedAt: firstAt,
+        message: `Premier scan effectué à ${formatScanHour(firstAt)} (${formatScanDateTime(firstAt)} · ${latestTicket?.entry_point || 'Entrée'}).`,
+        ticket: latestTicket || ticket,
       };
     }
 
@@ -142,10 +269,12 @@ async function performAtomicScan(
 
     const updatedTicket = await tx.queryOne(
       `
-        SELECT t.*, tt.name AS ticket_type_name, e.title AS event_title
+        SELECT t.*, tt.name AS ticket_type_name, e.title AS event_title,
+          o.user_id AS buyer_user_id, o.buyer_email, o.buyer_name
         FROM tickets t
         JOIN ticket_types tt ON tt.id = t.ticket_type_id
         JOIN events e ON e.id = t.event_id
+        JOIN orders o ON o.id = t.order_id
         WHERE t.id = $1
       `,
       [ticket.id]
@@ -153,6 +282,7 @@ async function performAtomicScan(
 
     return {
       result: 'valid',
+      scannedAt: updatedTicket?.scanned_at || nowIso,
       message: 'Billet valide ! Entrée autorisée.',
       ticket: updatedTicket,
     };
@@ -175,7 +305,11 @@ router.post('/', requireAuth, async (req, res) => {
     agentId: req.user.id,
     entryPoint,
   });
+
   res.json(outcome);
+  if (outcome.result === 'valid') {
+    triggerBuyerScanNotification(db, outcome.ticket, outcome.scannedAt);
+  }
 });
 
 router.get('/events/:eventId/search', requireAuth, async (req, res) => {
@@ -224,7 +358,11 @@ router.post('/events/:eventId/manual-checkin', requireAuth, async (req, res) => 
     agentId: req.user.id,
     entryPoint,
   });
+
   res.json(outcome);
+  if (outcome.result === 'valid') {
+    triggerBuyerScanNotification(db, outcome.ticket, outcome.scannedAt);
+  }
 });
 
 router.get('/events/:eventId/offline-bundle', requireAuth, async (req, res) => {
@@ -281,8 +419,15 @@ router.post('/events/:eventId/offline-sync', requireAuth, async (req, res) => {
     });
     if (outcome.result === 'valid') {
       synced.push({ clientScanId: item.clientScanId, ticket: outcome.ticket });
+      triggerBuyerScanNotification(db, outcome.ticket, outcome.scannedAt);
     } else {
-      conflicts.push({ clientScanId: item.clientScanId, result: outcome.result, message: outcome.message, ticket: outcome.ticket });
+      conflicts.push({
+        clientScanId: item.clientScanId,
+        result: outcome.result,
+        firstScannedAt: outcome.firstScannedAt,
+        message: outcome.message,
+        ticket: outcome.ticket,
+      });
     }
   }
 

@@ -9,6 +9,8 @@ import {
   sendRealSms,
   sendRealWhatsapp,
 } from '../src/services/deliveryService.js';
+import { getGoogleAuthConfig } from '../src/services/googleAuthService.js';
+import { scheduleAfterResponse } from '../src/utils/serverless.js';
 import { config } from '../src/config.js';
 
 test('isSmtpConfigured ignore une config SMTP incomplète (sans identifiants)', () => {
@@ -52,9 +54,49 @@ test('resolvePublicOrigin résout proprement l’URL publique', () => {
       get: (h) => (h === 'origin' ? 'http://localhost:5173' : null),
     });
     assert.equal(originProd, 'https://prod.guinevent.gn');
+
+    process.env.PUBLIC_APP_URL = 'http://localhost:5173';
+    const originVercelHost = resolvePublicOrigin({
+      get: (h) => (h === 'x-forwarded-host' ? 'festiva-x.vercel.app' : h === 'x-forwarded-proto' ? 'https' : null),
+    });
+    assert.equal(originVercelHost, 'https://festiva-x.vercel.app');
   } finally {
     if (prev === undefined) delete process.env.PUBLIC_APP_URL;
     else process.env.PUBLIC_APP_URL = prev;
+  }
+});
+
+test('scheduleAfterResponse utilise waitUntil sur Vercel et getGoogleAuthConfig ignore localhost sur Vercel', async () => {
+  const sym = Symbol.for('@vercel/request-context');
+  const prevCtx = globalThis[sym];
+  const prevVercel = process.env.VERCEL;
+  const prevRedirect = process.env.GOOGLE_REDIRECT_URI;
+  const waited = [];
+
+  try {
+    globalThis[sym] = {
+      get: () => ({
+        waitUntil: (p) => waited.push(p),
+      }),
+    };
+
+    const done = scheduleAfterResponse(async () => {
+      throw new Error('Erreur simulée capturée sans rejet');
+    });
+    assert.equal(waited.length, 1);
+    await assert.doesNotReject(() => done);
+
+    process.env.VERCEL = '1';
+    process.env.GOOGLE_REDIRECT_URI = 'http://localhost:5173/api/auth/google/callback';
+    const cfgOnVercel = getGoogleAuthConfig();
+    assert.equal(cfgOnVercel.redirectUri, '');
+  } finally {
+    if (prevCtx === undefined) delete globalThis[sym];
+    else globalThis[sym] = prevCtx;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+    if (prevRedirect === undefined) delete process.env.GOOGLE_REDIRECT_URI;
+    else process.env.GOOGLE_REDIRECT_URI = prevRedirect;
   }
 });
 

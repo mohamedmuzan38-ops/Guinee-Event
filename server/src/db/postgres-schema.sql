@@ -214,12 +214,14 @@ CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY,
   event_id TEXT REFERENCES events(id) ON DELETE CASCADE,
   user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  ticket_id TEXT REFERENCES tickets(id) ON DELETE SET NULL,
   recipient_email TEXT NOT NULL,
   channel TEXT NOT NULL DEFAULT 'email',
   type TEXT NOT NULL,
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'sent',
+  read_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -273,6 +275,10 @@ CREATE INDEX IF NOT EXISTS idx_tickets_type ON tickets (ticket_type_id);
 CREATE INDEX IF NOT EXISTS idx_payments_order ON payments (order_id);
 CREATE INDEX IF NOT EXISTS idx_payments_agent ON payments (agent_id);
 CREATE INDEX IF NOT EXISTS idx_payments_channel ON payments (channel, status);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications (user_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_scan_once
+  ON notifications (ticket_id, type)
+  WHERE type = 'ticket_scanned' AND ticket_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_ext_ref ON payments (external_reference) WHERE COALESCE(external_reference, '') <> '';
 CREATE INDEX IF NOT EXISTS idx_scans_ticket ON scans (ticket_id);
 CREATE INDEX IF NOT EXISTS idx_waitlist_event ON waitlist (event_id);

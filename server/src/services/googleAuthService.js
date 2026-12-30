@@ -24,10 +24,15 @@ export function getGoogleAuthConfig() {
     process.env.GOOGLE_CLIENT_SECRET !== undefined
       ? String(process.env.GOOGLE_CLIENT_SECRET).trim()
       : config.googleClientSecret;
-  const redirectUri =
+  const rawRedirectUri =
     process.env.GOOGLE_REDIRECT_URI !== undefined
       ? String(process.env.GOOGLE_REDIRECT_URI).trim()
       : config.googleRedirectUri;
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const redirectUri =
+    isServerless && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawRedirectUri)
+      ? ''
+      : rawRedirectUri;
   const jwksUrl = String(process.env.GOOGLE_JWKS_URL || DEFAULT_GOOGLE_JWKS_URL).trim();
   const tokenUrl = String(process.env.GOOGLE_TOKEN_URL || DEFAULT_GOOGLE_TOKEN_URL).trim();
   const userInfoUrl = String(process.env.GOOGLE_USERINFO_URL || DEFAULT_GOOGLE_USERINFO_URL).trim();
@@ -117,6 +122,13 @@ export function resolveAppOrigin(req, requestedOrigin = '') {
       return new URL(candidate).origin;
     }
   }
+  const reqHost = String(req.get('host') || '').trim();
+  if (reqHost) {
+    const candidate = `${forwardedProto}://${reqHost}`;
+    if (isAllowedOrigin(candidate, req)) {
+      return new URL(candidate).origin;
+    }
+  }
   if (config.publicAppUrl) {
     try {
       return new URL(config.publicAppUrl).origin;
@@ -124,7 +136,7 @@ export function resolveAppOrigin(req, requestedOrigin = '') {
       // fallback sur req
     }
   }
-  return `${req.protocol || 'http'}://${req.get('host')}`;
+  return `${req.protocol || 'http'}://${reqHost}`;
 }
 
 async function fetchGoogleJwks(jwksUrl, { forceRefresh = false } = {}) {
